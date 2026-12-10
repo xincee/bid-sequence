@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>招投标制作工作台</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="side">
+  <div class="brand">招投标<br><b>制作工作台</b></div>
+  <nav>
+    <a data-page="home" class="on">📋 项目工作台</a>
+    <a data-page="biaoxun">📰 标讯导入</a>
+    <a data-page="project">📝 当前项目</a>
+    <a data-page="library">🗂️ 资料库</a>
+    <a data-page="persons">👥 人员库</a>
+    <a data-page="ach">🏆 业绩库</a>
+    <a data-page="expiry">⏰ 到期与月更</a>
+    <a data-page="templates">📄 模板库</a>
+    <a data-page="company">🏢 公司信息</a>
+    <a data-page="batch">📁 批量建文件夹</a>
+    <a data-page="settings">⚙️ 设置</a>
+  </nav>
+  <div class="side-foot" id="ver"></div>
+</aside>
+<main id="main">
+
+<!-- 工作台 -->
+<section class="page on" id="page-home">
+  <div class="head"><h1>项目工作台</h1><button class="primary" id="btnNew">＋ 新建投标项目</button></div>
+  <div class="drop big" id="dropNew">把下载的 <b>招标文件</b>（和澄清文件）拖到这里，直接新建项目并自动解析<br><small>支持江西新点 <b>.JXZF 招标文件 / .JXCF 答疑文件</b>，以及 PDF / Word / TXT；.JXCF 和文件名含“澄清/答疑/补遗/更正”的自动当成澄清文件</small></div>
+  <div id="expiryBanner"></div>
+  <div class="filters"><input id="search" placeholder="搜索项目名称/编号/招标人"><select id="statusFilter"><option value="">全部状态</option><option>准备中</option><option>已递交</option><option>已完成</option><option>已放弃</option></select></div>
+  <div class="actions" id="projBatch" style="display:none"><button class="danger" id="btnProjDelSel">删除勾选的项目</button><span class="tip" id="projSelInfo"></span></div>
+  <table class="grid" id="projTable"><thead><tr><th style="width:30px"><input type="checkbox" id="projAll" title="全选"></th><th>项目</th><th>招标人</th><th>截止/开标</th><th>倒计时</th><th>保证金截止</th><th>状态</th><th></th></tr></thead><tbody></tbody></table>
+  <div class="empty" id="projEmpty">还没有项目。点「新建投标项目」或把招标文件拖进上面的框。</div>
+</section>
+
+<!-- 当前项目 -->
+<section class="page" id="page-project">
+  <div class="head"><h1 id="projTitle">新建项目</h1>
+    <div><select id="projSwitch" title="切换项目" style="max-width:320px"></select> <span class="tip" id="autoSaved"></span>
+    <select id="projStatus"><option>准备中</option><option>已递交</option><option>已完成</option><option>已放弃</option></select>
+    <button id="btnSaveProj" class="primary">保存项目</button></div></div>
+  <div class="steps">
+    <a data-step="s1" class="on">① 招标文件解析</a><a data-step="s2">② 项目信息</a><a data-step="s3">③ 生成文件夹</a><a data-step="s4">④ 承诺函/模板修改</a><a data-step="s5">⑤ 资料整合排版</a><a data-step="s6" id="tabS6" style="display:none">⑥ 新点投标文件</a><a data-step="s7" id="tabS7">⑥ 投标前自检</a>
+  </div>
+
+  <div class="step on" id="s1">
+    <div class="two">
+      <div class="card"><h3>招标文件</h3><div class="drop" id="dropTender">拖入招标文件，或 <a id="pickTender">选择文件</a></div><ul class="files" id="tenderList"></ul></div>
+      <div class="card"><h3>澄清 / 答疑 / 补遗文件</h3><div class="drop" id="dropClar">拖入澄清文件，或 <a id="pickClar">选择文件</a></div><ul class="files" id="clarList"></ul></div>
+    </div>
+    <div class="actions"><button class="primary" id="btnExtract">开始解析</button><button id="btnAI">AI 深度解析（需在设置中配置）</button><button id="btnExportReq">导出要求核对清单 Excel</button></div>
+    <div id="warnBox"></div>
+    <div id="reqResult"></div>
+  </div>
+
+  <div class="step" id="s2">
+    <p class="tip">解析出的信息可以直接改。<b>黄色</b>=澄清文件改过的；这些信息 + 公司信息 会用于模板填写。</p>
+    <div class="card"><h3>项目信息</h3><div class="form" id="fieldForm"></div></div>
+    <div class="card"><h3>本项目报价与日期 <button class="sm" id="btnReadPrice">从报价文件读取投标总价</button></h3><div class="form" id="bidForm"></div></div>
+    <div class="card"><h3>本项目自定义字段 <small>（模板里写 {{字段名}} 即可引用）</small></h3><div id="customForm"></div><button id="btnAddCustom">＋ 添加字段</button></div>
+  </div>
+
+  <div class="step" id="s3">
+    <div class="card">
+      <h3>项目文件夹</h3>
+      <div class="row"><label>文件夹名称</label><input id="folderName" class="wide"><button id="btnRefreshName">按规则重新生成</button></div>
+      <p class="tip">命名规则在「设置」里改，默认「{月日}{项目名称}」→ 例如 <b>11.12上饶市信州区市政道路改造工程</b>。日期取开标时间。</p>
+      <div class="row"><label>保存位置</label><span id="folderRoot" class="mono"></span></div>
+      <div class="row"><label>子文件夹</label><span id="folderSubs"></span></div>
+      <div class="actions"><button class="primary" id="btnMakeFolder">生成项目文件夹</button><button id="btnOpenFolder">打开文件夹</button></div>
+      <p class="tip">会自动：建好子文件夹 → 招标文件、澄清文件分别复制进去 → 生成《招标要求核对清单.xlsx》。</p>
+      <div id="folderResult"></div>
+    </div>
+    <div class="card">
+      <h3>标书整理：确认负责人后改文件夹名</h3>
+      <p class="tip">格式：开标日期 + 县 + 镇 + 类型 + 负责人 + 社保（例：11.16遂川枚江市政李淑芳全社）。社保从标讯/招标文件判断：数字=要几个大员的社保（八大员=全，建造师和技术负责人不计数），要劳动合同加「劳」，要公积金加「金」。都可以改。</p>
+      <div class="form" id="nameForm">
+        <div class="f"><label>开标日期</label><input id="nmDate"></div>
+        <div class="f"><label>县</label><input id="nmCounty"></div>
+        <div class="f"><label>镇</label><input id="nmTown"></div>
+        <div class="f"><label>类型</label><input id="nmType" list="nmTypeList"><datalist id="nmTypeList"><option>市政</option><option>房建</option><option>装修</option><option>水利</option><option>园林</option><option>公路</option></datalist></div>
+        <div class="f"><label>项目负责人</label><input id="nmManager" placeholder="你确认后填写"></div>
+        <div class="f"><label>社保</label><input id="nmIns" list="nmInsList"><datalist id="nmInsList"><option>全社</option><option>全社劳</option><option>全社劳金</option><option>5社</option><option>5社劳</option></datalist></div>
+      </div>
+      <p class="tip" id="nmEvidence"></p>
+      <div class="row"><label>新名称</label><b id="nmPreview" class="mono"></b></div>
+      <div class="actions"><button class="primary" id="btnRename">确认并改名</button></div>
+      <div id="renameResult"></div>
+    </div>
+  </div>
+
+  <div class="step" id="s4">
+    <div class="card" id="cbCard">
+      <h3>投标承诺书 <small>（从招标文件专用条款读出，可修改；招标文件写了的照填，没写的保留原文；只换变了的字，原来的字体、下划线不动）</small></h3>
+      <div class="row"><label>项目负责人</label><input id="cbPm" placeholder="你自己填写，例如 李淑芳"><span class="tip">填了会写进投标承诺书第1项和文件夹名</span></div>
+      <div class="row"><label>承诺书所在文件</label><span id="cbFile" class="mono">（未找到）</span><button id="btnCbPick">选择文件</button></div>
+      <table class="grid" id="cbTable"><thead><tr><th style="width:40px">序号</th><th style="width:260px">项目</th><th>内容（将填入）</th><th style="width:50px"></th></tr></thead><tbody></tbody></table>
+      <div class="row"><label>生成到</label><span id="cbDest" class="mono"></span></div>
+      <div class="actions"><button class="primary" id="btnCbFill">一键填写投标承诺书</button></div>
+      <div id="cbResult"></div>
+    </div>
+    <div class="card">
+      <h3>套用模板套装 / 上一个项目的文件 <small>（自动把旧项目信息换成本项目的）</small></h3>
+      <p class="tip">把承诺函、投标书、定标材料等（或整个旧项目文件夹）拖进来，或选一套模板库里的套装。软件找出里面旧的招标单位、项目名称、报价、日期，列出「旧 → 新」让你确认，再一起把 {{招标单位}} {{工程项目名称}} {{年}}{{月}}{{日}} 等占位填上。文件名、格式、子文件夹保持不变，生成到项目文件夹里。</p>
+      <div class="row"><label>模板套装</label><select id="setPick"><option value="">（不用套装）</option></select><button id="btnSetAdd">加入</button><button id="btnSetImport">把一个文件夹存为套装</button><button id="btnSetOpen">打开模板库</button></div>
+      <div class="drop" id="dropReuse">把要修改的文件或文件夹拖到这里（可多次拖入）</div>
+      <ul class="files" id="reuseList"></ul>
+      <div class="actions"><button class="primary" id="btnReuseAnalyze">分析旧信息</button><button id="btnReuseClear">清空</button></div>
+      <div id="reuseTableWrap" style="display:none">
+        <table class="grid" id="reuseTable"><thead><tr><th style="width:40px">替换</th><th style="width:100px">类型</th><th>旧内容</th><th>新内容</th><th style="width:220px">出现在</th></tr></thead><tbody></tbody></table>
+        <div class="actions"><button id="btnReuseAddRow">＋ 添加一条替换</button></div>
+        <div id="reusePh"></div>
+        <div class="row"><label>输出到</label><span id="reuseDest" class="mono"></span></div>
+        <div class="actions"><button class="primary" id="btnReuseApply">一键修改并生成</button></div>
+      </div>
+      <div id="reuseResult"></div>
+    </div>
+    <div class="card" id="dengjiWrap">
+      <h3>更新「等级要求」里的承诺函截图</h3>
+      <p class="tip">把改好的承诺函转成整页截图放进等级要求；原来的平台截图保留，旧承诺函页去掉（点缩略图下的勾调整）。章请之后用盖章软件加。默认读取本项目文件夹里的等级要求和外层承诺函，也可以自己选。</p>
+      <div class="row"><label>等级要求文件</label><span id="dengjiFile" class="mono">（未找到）</span><button id="btnDjPick">选择文件</button><button id="btnDjReload">重新读取项目文件夹</button></div>
+      <div><b>要放进去的承诺函（按顺序）：</b> <button class="sm" id="btnDjAddDoc">添加文件</button><div id="dengjiDocs" class="checklist"></div></div>
+      <div style="margin-top:10px"><b>原等级要求里的页面（勾选=保留）：</b><div id="dengjiPages" class="thumbs"></div></div>
+      <div class="row"><label>生成到</label><span id="dengjiDest" class="mono"></span></div>
+      <div class="actions"><button class="primary" id="btnDengji">生成等级要求</button></div>
+      <div id="dengjiResult"></div>
+    </div>
+    <div class="card">
+      <h3>选择要填写的模板 <small>（来自模板库）</small></h3>
+      <div class="actions"><button id="btnTplAll">全选</button><button id="btnTplNone">全不选</button><button id="btnTplReload">刷新</button><button id="btnTplImport2">导入模板到模板库</button></div>
+      <div id="tplPick" class="checklist"></div>
+      <div class="row"><label>输出到</label><span id="fillDest" class="mono"></span></div>
+      <div class="actions"><button class="primary" id="btnFill">一键填写</button></div>
+      <div id="fillResult"></div>
+    </div>
+  </div>
+
+  <div class="step" id="s6">
+    <div class="card">
+      <h3>按招标文件的投标文件目录逐项生成 <small id="jxInfo"></small></h3>
+      <p class="tip">模板节点：自动填好公司和项目信息（模板库里有同名模板就优先用你的）；扫描件节点：从资料库自动挑选，生成 PDF；报价汇总表、已标价清单等在新点投标工具/计价软件里生成。文件名带目录编号，方便在新点投标工具里逐个导入。</p>
+      <div class="row"><label class="chk"><input type="checkbox" id="jxUseLib" checked> 模板库有同名模板时优先使用</label><label class="chk"><input type="checkbox" id="jxPdf"> 模板类同时导出 PDF（需本机安装 Word 或 WPS）</label></div>
+      <table class="grid" id="jxTable"><thead><tr><th style="width:80px">编号</th><th>名称</th><th style="width:110px">类型</th><th>内容来源</th></tr></thead><tbody></tbody></table>
+      <div class="row"><label>输出到</label><span id="jxDest" class="mono"></span></div>
+      <div class="actions"><button class="primary" id="btnJxBuild">一键生成全部</button><button id="btnJxOpen">打开输出文件夹</button></div>
+      <div id="jxResult"></div>
+    </div>
+  </div>
+
+  <div class="step" id="s5">
+    <div class="card">
+      <h3>本项目人员与月更文件（按招标文件要求）</h3>
+      <p class="tip">从招标文件读出每个岗位要交什么、公司要交哪些月更文件；招标文件没写的不会带入。读得不准的可以手动改（勾选/取消、改月数、换人）。</p>
+      <div id="persReq"></div>
+      <div class="actions"><button id="btnPersRead">重新读取招标文件要求</button><button id="btnPersAddRole">＋ 加一个岗位</button><button class="primary" id="btnPersApply">按这个清单勾选下面的资料</button></div>
+      <div id="persReport"></div>
+    </div>
+    <div class="card">
+      <h3>按招标要求自动挑选资料</h3>
+      <p class="tip">根据「资格要求 / 评分办法 / 业绩人员要求」自动勾选资料库里对应的资料；可以手动增减、拖动调整顺序、改标题。<span class="red">红色</span>=已过期，<span class="orange">橙色</span>=60天内过期。</p>
+      <div class="row"><label>文档标题</label><input id="composeTitle" value="资格证明文件"><label class="chk"><input type="checkbox" id="composeToc" checked> 生成目录</label></div>
+      <div class="actions"><button id="btnMatch">重新自动挑选</button><button id="btnSelAll">全选</button><button id="btnSelNone">全不选</button></div>
+      <ol id="composeList" class="compose"></ol>
+      <div class="actions"><button class="primary" id="btnCompose">生成排版好的 Word</button></div>
+      <div id="composeResult"></div>
+    </div>
+  </div>
+<div class="step" id="s7">
+    <div class="card">
+      <h3>投标前自检 <button class="primary sm" id="btnPrecheck">开始自检</button></h3>
+      <p class="tip">一键核对本项目：开标日期、各岗位证件是否齐全且开标日前未过期、招标文件要求的月更文件是否够新、资料库证照有效期、资格证明有没有勾选。<b style="color:#c0392b">红</b>=会出问题，<b style="color:#d68910">橙</b>=建议处理，<b style="color:#1e8449">绿</b>=没问题。先在「⑤ 资料整合」读取并指派好岗位人员，自检才完整。</p>
+      <div id="precheckOut"></div>
+    </div>
+    <div class="card">
+      <h3>废标风险检查 <button class="sm" id="btnDisq">读取否决条款并检查</button></h3>
+      <p class="tip">把招标文件里的“否决/无效/废标/★实质性”条款按类别列出来，<b>逐条核对后打勾</b>；能自动核的先核（报价是否超最高限价）。软件读的是解析出来的条款句子，不能代替你通读招标文件——没出现在这里的要求，请对照原文。</p>
+      <div id="disqOut"></div>
+    </div>
+    <div class="card">
+      <h3>业绩匹配 <button class="sm" id="btnAchMatch">按招标要求筛选业绩</button></h3>
+      <p class="tip">读招标文件里对业绩的要求（近几年、单项金额、几项），从「业绩库」里筛出能用的，并提示缺日期/缺证明文件的。</p>
+      <div id="achOut"></div>
+    </div>
+    <div class="card">
+      <h3>报价复核 <button class="sm" id="btnPcRead">从报价文件读取</button> <button class="sm primary" id="btnPcRun">复核报价</button></h3>
+      <p class="tip">核对：大小写是否一致、各分项合计是否等于总价、是否超最高限价/明显偏低。总价默认取「② 项目信息」里的投标报价；大写可从报价文件读取或手填；分项金额把报价清单里各分部/各项合价粘进来（每行一个）。</p>
+      <div class="row"><label>总价(小写)</label><input id="pcTotal" placeholder="如 5,198,765.43"><label>大写</label><input id="pcUpper" class="wide" placeholder="如 伍佰壹拾玖万…元…角…分"></div>
+      <div class="row" style="align-items:flex-start"><label>分项金额</label><textarea id="pcItems" rows="4" class="wide" placeholder="每行一个金额，或用逗号隔开"></textarea></div>
+      <div id="pcOut"></div>
+    </div>
+    <div class="card">
+      <h3>导出投标包 <button class="sm primary" id="btnPack">整理成一个文件夹</button></h3>
+      <p class="tip">把「⑤ 资料整合」里<b>勾选的</b>文件，按清单顺序加编号（01-营业执照、02-资质证书…）复制到你选的位置，生成「项目名-投标包」文件夹和「目录清单.txt」。只复制，不动原文件；多页资料放进同名子文件夹。找不到的文件会在清单里标「缺失」。</p>
+      <div id="packOut"></div>
+    </div>
+  </div>
+
+  </section>
+
+<!-- 标讯 -->
+<section class="page" id="page-biaoxun">
+  <div class="head"><h1>标讯导入</h1><div><button id="btnBxPick">选择标讯表</button><button id="btnBxClear" class="danger">清空标讯</button></div></div>
+  <div class="drop" id="dropBx">把每天的标讯表（如「11月15日江西标讯.xlsx」）拖到这里。你在表里把要投的项目整行标成<span class="red">红字</span>，软件自动挑出来。</div>
+  <p class="tip" id="bxInfo"></p>
+  <div class="filters"><label class="chk"><input type="checkbox" id="bxOnlyRed" checked> 只看标红的</label><input id="bxSearch" placeholder="搜索项目名称/地区/资质"><select id="bxSheet"><option value="">全部表</option></select><select id="bxSec"><option value="">全部</option><option>今日新增项目</option><option>今日变动项目</option><option>所有项目汇总</option></select></div>
+  <div class="actions"><button class="primary" id="btnBxCreate">为勾选的项目建文件夹和项目</button><span class="tip" id="bxSelInfo"></span></div>
+  <table class="grid" id="bxTable"><thead><tr><th style="width:30px"><input type="checkbox" id="bxAll"></th><th>开标</th><th>地区</th><th>项目名称</th><th>金额(万)</th><th>资质</th><th>保证金</th><th>答辩</th><th>社保</th><th>文件夹名</th><th>下载</th></tr></thead><tbody></tbody></table>
+  <div id="bxResult"></div>
+</section>
+
+<!-- 资料库 -->
+<section class="page" id="page-library">
+  <div class="head"><h1>资料库</h1><div><button data-intake>📥 智能入库（自动识别类别/有效期）</button><button class="danger" id="btnLibDelSel">删除勾选的</button><button id="btnLibOpen">打开资料库文件夹</button><button id="btnLibReload">刷新</button></div></div>
+  <p class="tip">资料直接放进资料库文件夹的各类别里即可（也可以把文件拖到下面某个类别上）。多页的资料可以建一个子文件夹装起来，算一份。文件名里写「有效期至2027-05-31」会自动识别有效期。</p>
+  <div id="libStats"></div>
+  <div id="libList"></div>
+</section>
+
+<!-- 业绩库 -->
+<section class="page" id="page-ach">
+  <div class="head"><h1>业绩库</h1><div><button class="primary" id="btnAchAdd">＋ 新增业绩</button></div></div>
+  <p class="tip">把过往中标/完工项目记在这里（项目名称、业主、合同金额、合同/竣工日期，并挂上合同和验收证明文件）。投标时，在「当前项目 → ⑥ 投标前自检」里按招标文件对业绩的要求（近几年、单项金额、几项）自动筛出能用的。</p>
+  <div id="achList"></div>
+</section>
+
+<!-- 人员库 -->
+<section class="page" id="page-persons">
+  <div class="head"><h1>人员库</h1><div><button data-intake>📥 智能入库（选文件，或直接把文件拖进来）</button><button class="primary" id="btnPerAdd">＋ 新增人员</button></div></div>
+  <p class="tip">一人一档：姓名、岗位、证件（身份证、学历、职称、建造师证、安全B证、社保、公积金…）。库里只记「有什么」；投标时要交哪些，由招标文件决定（在「当前项目 → 证明文件」里按招标文件要求自动带入）。社保/公积金按月份各上传一份即可。</p>
+  <div style="display:flex;gap:14px;align-items:flex-start"><div class="card" style="width:230px;flex:none"><div id="perList"></div></div><div style="flex:1;min-width:0" id="perDetail"></div></div>
+</section>
+
+<!-- 到期与月更 -->
+<section class="page" id="page-expiry">
+  <div class="head"><h1>到期与月更</h1><div><button data-intake>📥 智能入库（选文件，或直接把文件拖进来）</button><button id="btnExpExport">导出Excel</button><button id="btnExpReload">刷新</button></div></div>
+  <div class="card"><h3>证件 / 资料到期看板</h3>
+    <p class="tip">读取资料库里填了「有效期」的资料（文件名写「有效期至2027-05-31」也行）。人员类（09 人员证书、10 法人与授权）提前 <input type="number" id="remPerson" style="width:60px" min="1"> 天、公司类提前 <input type="number" id="remCompany" style="width:60px" min="1"> 天提醒；每月更新文件在每月 <input type="number" id="remDay" style="width:50px" min="1" max="28"> 日起算到期。<button class="sm" id="btnRemSave">保存</button></p>
+    <div id="expSummary"></div><div id="expList"></div><div id="expBeforeBid"></div></div>
+  <div class="card"><h3>每月更新的文件</h3>
+    <p class="tip">信用中国等查询类截图请你在官网自己查询、截图，再点「上传新版」归档；软件只提醒、打开官网、按月归档，不会生成或修改截图。招标文件没要求的项目，不会进目录。</p>
+    <div id="monthlyList"></div>
+    <div class="actions"><button id="btnMonthlyAdd">＋ 新增一项</button></div></div>
+</section>
+
+<!-- 模板库 -->
+<section class="page" id="page-templates">
+  <div class="head"><h1>模板库</h1><div><button class="danger" id="btnTplDelSel">删除勾选的</button><button id="btnTplImport">导入模板</button><button id="btnTplOpen">打开模板库文件夹</button><button id="btnTplReload2">刷新</button></div></div>
+  <div class="card tip-card">
+    <b>模板怎么写才能自动填？</b>（三种方式可混用）
+    <ol>
+      <li>在要填的位置写 <code>{{项目名称}}</code> <code>{{项目编号}}</code> <code>{{投标人名称}}</code> <code>{{投标报价大写}}</code> 等（字段名见下表）。</li>
+      <li>常见写法自动识别：<code>致：（招标人名称）</code>、<code>项目名称：________</code>、<code>投标人：　　　（盖单位章）</code>、<code>____年____月____日</code>。</li>
+      <li>表格：左格写「投标人名称」「统一社会信用代码」等，右格空着，会自动填进右格。</li>
+    </ol>
+    <div id="fieldNames" class="tags"></div>
+  </div>
+  <div class="drop" id="dropTpl">把 Word(.docx)/Excel(.xlsx) 模板拖到这里导入</div>
+  <table class="grid" id="tplTable"><thead><tr><th style="width:30px"><input type="checkbox" id="tplAll" title="全选"></th><th>模板</th><th>类型</th><th></th></tr></thead><tbody></tbody></table>
+</section>
+
+<!-- 公司信息 -->
+<section class="page" id="page-company">
+  <div class="head"><h1>公司信息</h1><button class="primary" id="btnSaveCompany">保存</button></div>
+  <p class="tip">填一次，所有项目的模板都会自动用到。</p>
+  <div class="card"><div class="form" id="companyForm"></div></div>
+  <div class="card"><h3>公司通用自定义字段 <small>（例如：安全生产许可证号、资质证书编号）</small></h3><div id="globalCustomForm"></div><button id="btnAddGlobalCustom">＋ 添加字段</button></div>
+</section>
+
+<!-- 批量建文件夹 -->
+<section class="page" id="page-batch">
+  <div class="head"><h1>批量建文件夹</h1></div>
+  <div class="card">
+    <p class="tip">导入一个 Word/TXT（一行一个标的名称），或直接粘贴到下面；按命名规则批量生成项目文件夹（含子文件夹）。</p>
+    <div class="actions"><button id="btnNamesFile">从 Word/TXT 导入名称</button></div>
+    <textarea id="batchNames" rows="10" placeholder="上饶市政道路改造工程&#10;信州区排水管网维修项目"></textarea>
+    <div class="row"><label>日期</label><input type="date" id="batchDate"><span class="tip">用于名称前的「月.日」</span></div>
+    <div class="row"><label>预览</label><div id="batchPreview" class="mono"></div></div>
+    <div class="actions"><button class="primary" id="btnBatch">批量生成</button></div>
+    <div id="batchResult"></div>
+  </div>
+</section>
+
+<!-- 设置 -->
+<section class="page" id="page-settings">
+  <div class="head"><h1>设置</h1><button class="primary" id="btnSaveSettings">保存设置</button></div>
+  <div class="card">
+    <h3>文件夹位置</h3>
+    <div class="row"><label>项目文件夹</label><input id="setProjectRoot" class="wide"><button data-pick="setProjectRoot">选择</button></div>
+    <div class="row"><label>模板库</label><input id="setTemplateDir" class="wide"><button data-pick="setTemplateDir">选择</button></div>
+    <div class="row"><label>资料库</label><input id="setLibraryDir" class="wide"><button data-pick="setLibraryDir">选择</button></div>
+  </div>
+  <div class="card">
+    <h3>项目文件夹命名与结构</h3>
+    <div class="row"><label>命名规则</label><input id="setNameFormat" class="wide"></div>
+    <p class="tip">可用：{月日}=11.12　{MM}{DD}=1112　{年}　{项目名称}　{项目编号}　{招标人}　{标段}。例：<code>{月日}{项目名称}</code>、<code>{年}{MM}{DD}-{项目名称}-{项目编号}</code></p>
+    <div class="row"><label>子文件夹<br><small>一行一个</small></label><textarea id="setSubfolders" rows="8"></textarea></div>
+    <div class="row"><label>招标文件放到</label><input id="setTenderSub"><label>澄清文件放到</label><input id="setClarSub"></div>
+    <div class="row"><label>填好的模板放到</label><input id="setFilledSub"><label>整合资料放到</label><input id="setComposeSub"></div>
+    <div class="row"><label>截止提醒</label><input id="setRemind" type="number" min="1" max="30" style="width:80px"> 天内启动时弹窗提醒</div>
+  </div>
+  <div class="card">
+    <h3>Word / WPS 自动转换</h3>
+    <p class="tip">招标文件自带的 .doc 模板需要借助本机的 Word 或 WPS 转换后才能自动填写（软件在后台调用，不会弹窗）。</p>
+    <div class="actions"><button id="btnOfficeTest">检测本机 Word / WPS</button><span id="officeTestRes" class="tip"></span></div>
+  </div>
+  <div class="card">
+    <h3>AI 深度解析（可选）</h3>
+    <p class="tip">不开也能用（软件内置规则解析，离线）。开启后可调用你自己的大模型接口（DeepSeek / 通义千问 / Kimi 等 OpenAI 兼容接口）做更细的要求提取。招标文件内容会发送给该接口。</p>
+    <div class="row"><label class="chk"><input type="checkbox" id="setAiOn"> 启用</label></div>
+    <div class="row"><label>接口地址</label><input id="setAiUrl" class="wide"></div>
+    <div class="row"><label>模型</label><input id="setAiModel"></div>
+    <div class="row"><label>API Key</label><input id="setAiKey" type="password" class="wide"></div>
+  </div>
+</section>
+</main>
+<div id="toast"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

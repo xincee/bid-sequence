@@ -1,0 +1,27 @@
+{
+  "name": "bid-workbench",
+  "productName": "招投标制作工作台",
+  "version": "1.7.7",
+  "description": "招投标制作工作台",
+  "main": "main.js",
+  "author": "Workbench",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "@tesseract.js-data/chi_sim": "^1.0.0",
+    "docx": "^9.15.4",
+    "docxtemplater": "^3.71.1",
+    "exceljs": "^4.4.0",
+    "mammoth": "^1.13.0",
+    "pdfjs-dist": "^4.10.38",
+    "pizzip": "^3.3.0",
+    "tesseract.js": "^5.1.1",
+    "word-extractor": "^1.0.4"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "electron": "^33.4.11"
+  }
+}
