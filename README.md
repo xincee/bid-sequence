@@ -17,11 +17,7 @@
 
 ## 下载 Windows 便携版
 
-从 [v1.7.7 Release](https://github.com/xincee/bid-sequence/releases/tag/v1.7.7) 下载 `bid-workbench-v1.7.7-full.zip`，完整解压后双击 `招投标制作工作台.exe`。该文件名沿用原版发布包。
-
-```text
-SHA-256  682616737bdda6132c4f64170dae51b5f6c7068b608e69c700c7d66dfc557ac4
-```
+从 [v1.7.8 发布页](https://github.com/xincee/bid-sequence/releases/tag/v1.7.8) 下载 Windows x64 便携包 `bid-sequence-v1.7.8-windows-x64.zip`，完整解压后双击 `标序.exe`。发布页提供 SHA-256 校验值。
 
 ## 从源码运行
 

@@ -2,24 +2,60 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>标序 · BidSequence</title>
+<link rel="icon" href="../assets/logo.ico">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-workspace" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 13h5l2 3h4l2-3h5"/></symbol>
+  <symbol id="i-document" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></symbol>
+  <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 5h4v14H4zm4 0h4v14H8zm7 1 4-1 3 13-4 1z"/></symbol>
+  <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="7.5" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 5a3 3 0 0 1 0 6m1 3a4 4 0 0 1 4 4v2"/></symbol>
+  <symbol id="i-award" viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="m8.5 13-2 8 5.5-3 5.5 3-2-8"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 10h16m-11 5h6m-3-3v6"/></symbol>
+  <symbol id="i-template" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 9v11m4-6h3"/></symbol>
+  <symbol id="i-company" viewBox="0 0 24 24"><path d="M3 21h18M6 21V4h12v17M10 8h.01M14 8h.01M10 12h.01M14 12h.01m-4 9v-5h4v5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 4v4m8 2v4m-6 2v4"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="5.5"/><path d="m14 14 5 5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6m0-6-6 6"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M10.3 4.9 3.5 17a1.8 1.8 0 0 0 1.6 2.7h13.8a1.8 1.8 0 0 0 1.6-2.7L13.7 4.9a2 2 0 0 0-3.4 0ZM12 9v4m0 3h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h12l3 3v13H4V5a1 1 0 0 1 1-1Zm3 0v5h8V4M8 20v-6h8v6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12m-5-5 5 5 5-5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+</svg>
 <aside class="side">
-  <div class="brand"><b>标序</b><br>BidSequence</div>
-  <nav>
-    <a data-page="home" class="on">📋 项目工作台</a>
-    <a data-page="biaoxun">📰 标讯导入</a>
-    <a data-page="project">📝 当前项目</a>
-    <a data-page="library">🗂️ 资料库</a>
-    <a data-page="persons">👥 人员库</a>
-    <a data-page="ach">🏆 业绩库</a>
-    <a data-page="expiry">⏰ 到期与月更</a>
-    <a data-page="templates">📄 模板库</a>
-    <a data-page="company">🏢 公司信息</a>
-    <a data-page="batch">📁 批量建文件夹</a>
-    <a data-page="settings">⚙️ 设置</a>
+  <div class="brand">
+    <img src="../assets/logo.png" alt="" width="40" height="40">
+    <div><b>标序</b><span>BidSequence</span></div>
+  </div>
+  <nav aria-label="主导航">
+    <div class="nav-group" role="group" aria-labelledby="nav-projects">
+      <p id="nav-projects">投标项目</p>
+      <button type="button" class="nav-link on" data-page="home" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-workspace"/></svg>项目工作台</button>
+      <button type="button" class="nav-link" data-page="biaoxun"><svg class="icon" aria-hidden="true"><use href="#i-inbox"/></svg>标讯导入</button>
+      <button type="button" class="nav-link" data-page="project"><svg class="icon" aria-hidden="true"><use href="#i-document"/></svg>当前项目</button>
+    </div>
+    <div class="nav-group" role="group" aria-labelledby="nav-resources">
+      <p id="nav-resources">企业资料</p>
+      <button type="button" class="nav-link" data-page="library"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg>资料库</button>
+      <button type="button" class="nav-link" data-page="persons"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg>人员库</button>
+      <button type="button" class="nav-link" data-page="ach"><svg class="icon" aria-hidden="true"><use href="#i-award"/></svg>业绩库</button>
+      <button type="button" class="nav-link" data-page="expiry"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>到期与月更</button>
+      <button type="button" class="nav-link" data-page="templates"><svg class="icon" aria-hidden="true"><use href="#i-template"/></svg>模板库</button>
+      <button type="button" class="nav-link" data-page="company"><svg class="icon" aria-hidden="true"><use href="#i-company"/></svg>公司信息</button>
+    </div>
+    <div class="nav-group" role="group" aria-labelledby="nav-tools">
+      <p id="nav-tools">工具</p>
+      <button type="button" class="nav-link" data-page="batch"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>批量建文件夹</button>
+      <button type="button" class="nav-link" data-page="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>设置</button>
+    </div>
   </nav>
   <div class="side-foot" id="ver"></div>
 </aside>
@@ -27,31 +63,83 @@
 
 <!-- 工作台 -->
 <section class="page on" id="page-home">
-  <div class="head"><h1>项目工作台</h1><button class="primary" id="btnNew">＋ 新建投标项目</button></div>
-  <div class="drop big" id="dropNew">把下载的 <b>招标文件</b>（和澄清文件）拖到这里，直接新建项目并自动解析<br><small>支持江西新点 <b>.JXZF 招标文件 / .JXCF 答疑文件</b>，以及 PDF / Word / TXT；.JXCF 和文件名含“澄清/答疑/补遗/更正”的自动当成澄清文件</small></div>
+  <header class="head workspace-header">
+    <div class="page-title">
+      <h1>项目工作台</h1>
+      <p>跟踪开标、保证金截止和递交状态。</p>
+    </div>
+    <button type="button" class="primary header-action" id="btnNew"><svg class="icon" aria-hidden="true"><use href="#i-add"/></svg>新建投标项目</button>
+  </header>
+  <div class="drop quick-import" id="dropNew">
+    <svg class="icon import-icon" aria-hidden="true"><use href="#i-upload"/></svg>
+    <div><b>拖入招标和澄清文件，自动建项并解析</b><span>支持江西新点 JXZF / JXCF、PDF、Word 和 TXT</span></div>
+  </div>
   <div id="expiryBanner"></div>
-  <div class="filters"><input id="search" placeholder="搜索项目名称/编号/招标人"><select id="statusFilter"><option value="">全部状态</option><option>准备中</option><option>已递交</option><option>已完成</option><option>已放弃</option></select></div>
-  <div class="actions" id="projBatch" style="display:none"><button class="danger" id="btnProjDelSel">删除勾选的项目</button><span class="tip" id="projSelInfo"></span></div>
-  <table class="grid" id="projTable"><thead><tr><th style="width:30px"><input type="checkbox" id="projAll" title="全选"></th><th>项目</th><th>招标人</th><th>截止/开标</th><th>倒计时</th><th>保证金截止</th><th>状态</th><th></th></tr></thead><tbody></tbody></table>
-  <div class="empty" id="projEmpty">还没有项目。点「新建投标项目」或把招标文件拖进上面的框。</div>
+  <section class="card project-list" aria-labelledby="project-list-title">
+    <div class="head list-head">
+      <h2 id="project-list-title">投标项目</h2>
+      <div class="filters">
+        <label class="search-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" aria-label="搜索项目" placeholder="项目名称、编号或招标人"></label>
+        <select id="statusFilter" aria-label="筛选项目状态"><option value="">全部状态</option><option>准备中</option><option>已递交</option><option>已完成</option><option>已放弃</option></select>
+      </div>
+    </div>
+    <div class="actions" id="projBatch" style="display:none"><button class="danger" id="btnProjDelSel">删除勾选的项目</button><span class="tip" id="projSelInfo"></span></div>
+    <div class="table-scroll">
+      <table class="grid" id="projTable"><thead><tr><th style="width:42px"><input type="checkbox" id="projAll" aria-label="全选项目"></th><th>项目</th><th>招标人</th><th>截止/开标</th><th>倒计时</th><th>保证金截止</th><th>状态</th><th></th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="empty" id="projEmpty">
+      <svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>
+      <p id="projEmptyMessage"></p>
+    </div>
+  </section>
 </section>
 
 <!-- 当前项目 -->
 <section class="page" id="page-project">
-  <div class="head"><h1 id="projTitle">新建项目</h1>
-    <div><select id="projSwitch" title="切换项目" style="max-width:320px"></select> <span class="tip" id="autoSaved"></span>
-    <select id="projStatus"><option>准备中</option><option>已递交</option><option>已完成</option><option>已放弃</option></select>
-    <button id="btnSaveProj" class="primary">保存项目</button></div></div>
-  <div class="steps">
-    <a data-step="s1" class="on">① 招标文件解析</a><a data-step="s2">② 项目信息</a><a data-step="s3">③ 生成文件夹</a><a data-step="s4">④ 承诺函/模板修改</a><a data-step="s5">⑤ 资料整合排版</a><a data-step="s6" id="tabS6" style="display:none">⑥ 新点投标文件</a><a data-step="s7" id="tabS7">⑥ 投标前自检</a>
+  <header class="head workspace-header">
+    <div class="page-title">
+      <h1 id="projTitle">新建项目</h1>
+      <span class="save-status" id="autoSaved" role="status"></span>
+    </div>
+    <div class="project-tools">
+      <select id="projSwitch" aria-label="切换项目"></select>
+      <select id="projStatus" aria-label="项目状态"><option>准备中</option><option>已递交</option><option>已完成</option><option>已放弃</option></select>
+      <button type="button" id="btnSaveProj" class="header-action"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-save"/></svg>保存项目</button>
+    </div>
+  </header>
+  <div class="steps" role="group" aria-label="编标步骤">
+    <button type="button" class="step-link on" data-step="s1" aria-controls="s1" aria-current="step">招标文件解析</button>
+    <button type="button" class="step-link" data-step="s2" aria-controls="s2">项目信息</button>
+    <button type="button" class="step-link" data-step="s3" aria-controls="s3">生成文件夹</button>
+    <button type="button" class="step-link" data-step="s4" aria-controls="s4">承诺函 / 模板修改</button>
+    <button type="button" class="step-link" data-step="s5" aria-controls="s5">资料整合排版</button>
+    <button type="button" class="step-link" data-step="s6" aria-controls="s6" id="tabS6" style="display:none">新点投标文件</button>
+    <button type="button" class="step-link" data-step="s7" aria-controls="s7" id="tabS7">投标前自检</button>
   </div>
 
   <div class="step on" id="s1">
-    <div class="two">
-      <div class="card"><h3>招标文件</h3><div class="drop" id="dropTender">拖入招标文件，或 <a id="pickTender">选择文件</a></div><ul class="files" id="tenderList"></ul></div>
-      <div class="card"><h3>澄清 / 答疑 / 补遗文件</h3><div class="drop" id="dropClar">拖入澄清文件，或 <a id="pickClar">选择文件</a></div><ul class="files" id="clarList"></ul></div>
+    <div class="intake-head"><h2>导入招标资料</h2><p>同时导入澄清文件时，以澄清内容为准。</p></div>
+    <div class="two upload-grid">
+      <section class="card upload-card" aria-labelledby="tender-label">
+        <h3 id="tender-label">招标文件 <span class="file-priority required">必选</span></h3>
+        <div class="drop upload-target" id="dropTender">
+          <svg class="icon upload-icon" aria-hidden="true"><use href="#i-upload"/></svg>
+          <p>拖入招标文件或<button type="button" class="file-picker" id="pickTender" aria-label="选择招标文件">选择文件</button></p>
+          <small>JXZF、PDF、Word、TXT</small>
+        </div>
+        <ul class="files" id="tenderList"></ul>
+      </section>
+      <section class="card upload-card" aria-labelledby="clar-label">
+        <h3 id="clar-label">澄清 / 答疑 / 补遗文件 <span class="file-priority">可选</span></h3>
+        <div class="drop upload-target clar-target" id="dropClar">
+          <svg class="icon upload-icon" aria-hidden="true"><use href="#i-document"/></svg>
+          <p>拖入澄清文件或<button type="button" class="file-picker" id="pickClar" aria-label="选择澄清文件">选择文件</button></p>
+          <small>JXCF、PDF、Word、TXT</small>
+        </div>
+        <ul class="files" id="clarList"></ul>
+      </section>
     </div>
-    <div class="actions"><button class="primary" id="btnExtract">开始解析</button><button id="btnAI">AI 深度解析（需在设置中配置）</button><button id="btnExportReq">导出要求核对清单 Excel</button></div>
+    <div class="actions intake-actions"><button class="primary" id="btnExtract"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-document"/></svg>开始解析</button><button id="btnAI">AI 深度解析（需在设置中配置）</button><button id="btnExportReq"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-download"/></svg>导出要求核对清单 Excel</button></div>
     <div id="warnBox"></div>
     <div id="reqResult"></div>
   </div>
@@ -60,7 +148,7 @@
     <p class="tip">解析出的信息可以直接改。<b>黄色</b>=澄清文件改过的；这些信息 + 公司信息 会用于模板填写。</p>
     <div class="card"><h3>项目信息</h3><div class="form" id="fieldForm"></div></div>
     <div class="card"><h3>本项目报价与日期 <button class="sm" id="btnReadPrice">从报价文件读取投标总价</button></h3><div class="form" id="bidForm"></div></div>
-    <div class="card"><h3>本项目自定义字段 <small>（模板里写 {{字段名}} 即可引用）</small></h3><div id="customForm"></div><button id="btnAddCustom">＋ 添加字段</button></div>
+    <div class="card"><h3>本项目自定义字段 <small>（模板里写 {{字段名}} 即可引用）</small></h3><div id="customForm"></div><button id="btnAddCustom"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-add"/></svg>添加字段</button></div>
   </div>
 
   <div class="step" id="s3">
@@ -111,7 +199,7 @@
       <div class="actions"><button class="primary" id="btnReuseAnalyze">分析旧信息</button><button id="btnReuseClear">清空</button></div>
       <div id="reuseTableWrap" style="display:none">
         <table class="grid" id="reuseTable"><thead><tr><th style="width:40px">替换</th><th style="width:100px">类型</th><th>旧内容</th><th>新内容</th><th style="width:220px">出现在</th></tr></thead><tbody></tbody></table>
-        <div class="actions"><button id="btnReuseAddRow">＋ 添加一条替换</button></div>
+        <div class="actions"><button id="btnReuseAddRow"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-add"/></svg>添加一条替换</button></div>
         <div id="reusePh"></div>
         <div class="row"><label>输出到</label><span id="reuseDest" class="mono"></span></div>
         <div class="actions"><button class="primary" id="btnReuseApply">一键修改并生成</button></div>
@@ -155,7 +243,7 @@
       <h3>本项目人员与月更文件（按招标文件要求）</h3>
       <p class="tip">从招标文件读出每个岗位要交什么、公司要交哪些月更文件；招标文件没写的不会带入。读得不准的可以手动改（勾选/取消、改月数、换人）。</p>
       <div id="persReq"></div>
-      <div class="actions"><button id="btnPersRead">重新读取招标文件要求</button><button id="btnPersAddRole">＋ 加一个岗位</button><button class="primary" id="btnPersApply">按这个清单勾选下面的资料</button></div>
+      <div class="actions"><button id="btnPersRead">重新读取招标文件要求</button><button id="btnPersAddRole"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-add"/></svg>加一个岗位</button><button class="primary" id="btnPersApply">按这个清单勾选下面的资料</button></div>
       <div id="persReport"></div>
     </div>
     <div class="card">
@@ -213,7 +301,7 @@
 
 <!-- 资料库 -->
 <section class="page" id="page-library">
-  <div class="head"><h1>资料库</h1><div><button data-intake>📥 智能入库（自动识别类别/有效期）</button><button class="danger" id="btnLibDelSel">删除勾选的</button><button id="btnLibOpen">打开资料库文件夹</button><button id="btnLibReload">刷新</button></div></div>
+  <div class="head"><h1>资料库</h1><div><button data-intake><svg class="icon icon-inline" aria-hidden="true"><use href="#i-inbox"/></svg>智能入库（自动识别类别/有效期）</button><button class="danger" id="btnLibDelSel">删除勾选的</button><button id="btnLibOpen"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-folder"/></svg>打开资料库文件夹</button><button id="btnLibReload">刷新</button></div></div>
   <p class="tip">资料直接放进资料库文件夹的各类别里即可（也可以把文件拖到下面某个类别上）。多页的资料可以建一个子文件夹装起来，算一份。文件名里写「有效期至2027-05-31」会自动识别有效期。</p>
   <div id="libStats"></div>
   <div id="libList"></div>
@@ -221,33 +309,33 @@
 
 <!-- 业绩库 -->
 <section class="page" id="page-ach">
-  <div class="head"><h1>业绩库</h1><div><button class="primary" id="btnAchAdd">＋ 新增业绩</button></div></div>
+  <div class="head"><h1>业绩库</h1><div><button class="primary" id="btnAchAdd"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-add"/></svg>新增业绩</button></div></div>
   <p class="tip">把过往中标/完工项目记在这里（项目名称、业主、合同金额、合同/竣工日期，并挂上合同和验收证明文件）。投标时，在「当前项目 → ⑥ 投标前自检」里按招标文件对业绩的要求（近几年、单项金额、几项）自动筛出能用的。</p>
   <div id="achList"></div>
 </section>
 
 <!-- 人员库 -->
 <section class="page" id="page-persons">
-  <div class="head"><h1>人员库</h1><div><button data-intake>📥 智能入库（选文件，或直接把文件拖进来）</button><button class="primary" id="btnPerAdd">＋ 新增人员</button></div></div>
+  <div class="head"><h1>人员库</h1><div><button data-intake><svg class="icon icon-inline" aria-hidden="true"><use href="#i-inbox"/></svg>智能入库（选文件，或直接把文件拖进来）</button><button class="primary" id="btnPerAdd"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-add"/></svg>新增人员</button></div></div>
   <p class="tip">一人一档：姓名、岗位、证件（身份证、学历、职称、建造师证、安全B证、社保、公积金…）。库里只记「有什么」；投标时要交哪些，由招标文件决定（在「当前项目 → 证明文件」里按招标文件要求自动带入）。社保/公积金按月份各上传一份即可。</p>
   <div style="display:flex;gap:14px;align-items:flex-start"><div class="card" style="width:230px;flex:none"><div id="perList"></div></div><div style="flex:1;min-width:0" id="perDetail"></div></div>
 </section>
 
 <!-- 到期与月更 -->
 <section class="page" id="page-expiry">
-  <div class="head"><h1>到期与月更</h1><div><button data-intake>📥 智能入库（选文件，或直接把文件拖进来）</button><button id="btnExpExport">导出Excel</button><button id="btnExpReload">刷新</button></div></div>
+  <div class="head"><h1>到期与月更</h1><div><button data-intake><svg class="icon icon-inline" aria-hidden="true"><use href="#i-inbox"/></svg>智能入库（选文件，或直接把文件拖进来）</button><button id="btnExpExport"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-download"/></svg>导出Excel</button><button id="btnExpReload">刷新</button></div></div>
   <div class="card"><h3>证件 / 资料到期看板</h3>
     <p class="tip">读取资料库里填了「有效期」的资料（文件名写「有效期至2027-05-31」也行）。人员类（09 人员证书、10 法人与授权）提前 <input type="number" id="remPerson" style="width:60px" min="1"> 天、公司类提前 <input type="number" id="remCompany" style="width:60px" min="1"> 天提醒；每月更新文件在每月 <input type="number" id="remDay" style="width:50px" min="1" max="28"> 日起算到期。<button class="sm" id="btnRemSave">保存</button></p>
     <div id="expSummary"></div><div id="expList"></div><div id="expBeforeBid"></div></div>
   <div class="card"><h3>每月更新的文件</h3>
     <p class="tip">信用中国等查询类截图请你在官网自己查询、截图，再点「上传新版」归档；软件只提醒、打开官网、按月归档，不会生成或修改截图。招标文件没要求的项目，不会进目录。</p>
     <div id="monthlyList"></div>
-    <div class="actions"><button id="btnMonthlyAdd">＋ 新增一项</button></div></div>
+    <div class="actions"><button id="btnMonthlyAdd"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-add"/></svg>新增一项</button></div></div>
 </section>
 
 <!-- 模板库 -->
 <section class="page" id="page-templates">
-  <div class="head"><h1>模板库</h1><div><button class="danger" id="btnTplDelSel">删除勾选的</button><button id="btnTplImport">导入模板</button><button id="btnTplOpen">打开模板库文件夹</button><button id="btnTplReload2">刷新</button></div></div>
+  <div class="head"><h1>模板库</h1><div><button class="danger" id="btnTplDelSel">删除勾选的</button><button id="btnTplImport"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-upload"/></svg>导入模板</button><button id="btnTplOpen">打开模板库文件夹</button><button id="btnTplReload2">刷新</button></div></div>
   <div class="card tip-card">
     <b>模板怎么写才能自动填？</b>（三种方式可混用）
     <ol>
@@ -266,7 +354,7 @@
   <div class="head"><h1>公司信息</h1><button class="primary" id="btnSaveCompany">保存</button></div>
   <p class="tip">填一次，所有项目的模板都会自动用到。</p>
   <div class="card"><div class="form" id="companyForm"></div></div>
-  <div class="card"><h3>公司通用自定义字段 <small>（例如：安全生产许可证号、资质证书编号）</small></h3><div id="globalCustomForm"></div><button id="btnAddGlobalCustom">＋ 添加字段</button></div>
+  <div class="card"><h3>公司通用自定义字段 <small>（例如：安全生产许可证号、资质证书编号）</small></h3><div id="globalCustomForm"></div><button id="btnAddGlobalCustom"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-add"/></svg>添加字段</button></div>
 </section>
 
 <!-- 批量建文件夹 -->
@@ -285,7 +373,7 @@
 
 <!-- 设置 -->
 <section class="page" id="page-settings">
-  <div class="head"><h1>设置</h1><button class="primary" id="btnSaveSettings">保存设置</button></div>
+  <div class="head"><h1>设置</h1><button class="primary" id="btnSaveSettings"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-save"/></svg>保存设置</button></div>
   <div class="card">
     <h3>文件夹位置</h3>
     <div class="row"><label>项目文件夹</label><input id="setProjectRoot" class="wide"><button data-pick="setProjectRoot">选择</button></div>
@@ -304,7 +392,7 @@
   <div class="card">
     <h3>Word / WPS 自动转换</h3>
     <p class="tip">招标文件自带的 .doc 模板需要借助本机的 Word 或 WPS 转换后才能自动填写（软件在后台调用，不会弹窗）。</p>
-    <div class="actions"><button id="btnOfficeTest">检测本机 Word / WPS</button><span id="officeTestRes" class="tip"></span></div>
+    <div class="actions"><button id="btnOfficeTest"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-check"/></svg>检测本机 Word / WPS</button><span id="officeTestRes" class="tip"></span></div>
   </div>
   <div class="card">
     <h3>AI 深度解析（可选）</h3>
@@ -316,7 +404,7 @@
   </div>
 </section>
 </main>
-<div id="toast"></div>
+<div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

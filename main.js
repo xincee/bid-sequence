@@ -25,6 +25,8 @@ const JX = require('./lib/jx');
 const OFFICE = require('./lib/office');
 const { readBidPrice } = require('./lib/parse');
 
+const appIcon = path.join(__dirname, 'assets', 'logo.ico');
+
 let win; let store; let data;
 if (process.env.BW_USERDATA) app.setPath('userData', process.env.BW_USERDATA);
 if (process.env.BW_DOCS) app.setPath('documents', process.env.BW_DOCS);
@@ -81,6 +83,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1360, height: 860, minWidth: 1100, minHeight: 700,
     title: '标序 · BidSequence',
+    icon: appIcon,
     backgroundColor: '#f4f6fa',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
   });
@@ -121,7 +124,7 @@ function remindDeadlines() {
       const d = new Date(t.replace(' ', 'T'));
       if (isNaN(d)) continue;
       const left = (d - now) / 86400000;
-      if (left >= 0 && left <= days) new Notification({ title: label + '提醒', body: `${p.name}\n${label}：${t}（还剩 ${left < 1 ? Math.round(left * 24) + ' 小时' : Math.ceil(left) + ' 天'}）` }).show();
+      if (left >= 0 && left <= days) new Notification({ icon: appIcon, title: label + '提醒', body: `${p.name}\n${label}：${t}（还剩 ${left < 1 ? Math.round(left * 24) + ' 小时' : Math.ceil(left) + ' 天'}）` }).show();
     }
   }
 }
@@ -136,7 +139,7 @@ function remindExpiry() {
     if (c.expired) parts.push(`${c.expired} 份已过期`);
     if (c.d30) parts.push(`${c.d30} 份30天内到期`);
     if (due) parts.push(`${due} 项月更文件待更新`);
-    if (parts.length) new Notification({ title: '证件与资料提醒', body: parts.join('，') + '\n打开「到期与月更」查看' }).show();
+    if (parts.length) new Notification({ icon: appIcon, title: '证件与资料提醒', body: parts.join('，') + '\n打开「到期与月更」查看' }).show();
   } catch (e) { console.error('remindExpiry', e); }
 }
 
@@ -632,7 +635,7 @@ h('src:open', async ({ files, snippet }) => {
     return { found: false };
   }
   if (!viewer || viewer.isDestroyed()) {
-    viewer = new BrowserWindow({ width: 1000, height: 920, title: '原文', webPreferences: { plugins: true } });
+    viewer = new BrowserWindow({ width: 1000, height: 920, title: '原文', icon: appIcon, webPreferences: { plugins: true } });
     viewer.setMenu(null);
   }
   await viewer.loadURL(pathToFileURL(target.file).href + '#page=' + target.page);

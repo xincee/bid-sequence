@@ -1,7 +1,7 @@
 {
   "name": "bid-workbench",
   "productName": "招投标制作工作台",
-  "version": "1.7.7",
+  "version": "1.7.8",
   "description": "标序 · BidSequence，Windows 招投标制作工作台",
   "main": "main.js",
   "author": "Workbench",
