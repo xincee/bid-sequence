@@ -1,3 +1,5 @@
+<img src="assets/bid-sequence-logo.png" alt="标序 Logo" width="140">
+
 # 标序 · BidSequence
 
 Windows 招投标制作工作台，支持从标讯导入、投标资料整理到标书编制与交付前检查。
