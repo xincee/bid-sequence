@@ -1,6 +1,6 @@
-<img src="assets/logo.png" alt="投标工坊 Logo" width="140">
+<img src="assets/logo.png" alt="标序 Logo" width="140">
 
-# 投标工坊 · BidWorkshop
+# 标序 · BidSequence
 
 **面向投标专员和标书编制团队的 Windows 桌面工作台。**
 
@@ -17,7 +17,7 @@
 
 ## 下载 Windows 便携版
 
-从 [v1.7.7 Release](https://github.com/xincee/bid-workshop/releases/tag/v1.7.7) 下载 `bid-workbench-v1.7.7-full.zip`，完整解压后双击 `招投标制作工作台.exe`。该文件名沿用原版发布包。
+从 [v1.7.7 Release](https://github.com/xincee/bid-sequence/releases/tag/v1.7.7) 下载 `bid-workbench-v1.7.7-full.zip`，完整解压后双击 `招投标制作工作台.exe`。该文件名沿用原版发布包。
 
 ```text
 SHA-256  682616737bdda6132c4f64170dae51b5f6c7068b608e69c700c7d66dfc557ac4
@@ -28,8 +28,8 @@ SHA-256  682616737bdda6132c4f64170dae51b5f6c7068b608e69c700c7d66dfc557ac4
 需要 Windows 和 Node.js 22.12 或更高版本。
 
 ```powershell
-git clone https://github.com/xincee/bid-workshop.git
-cd bid-workshop
+git clone https://github.com/xincee/bid-sequence.git
+cd bid-sequence
 npm ci
 npm start
 ```
