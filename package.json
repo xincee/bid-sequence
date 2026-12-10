@@ -2,10 +2,10 @@
   "name": "bid-workbench",
   "productName": "招投标制作工作台",
   "version": "1.7.7",
-  "description": "招投标制作工作台",
+  "description": "标卷 · TenderBinder，Windows 招投标制作工作台",
   "main": "main.js",
   "author": "Workbench",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "start": "electron ."
   },

@@ -80,7 +80,7 @@ function ensureDirs() {
 function createWindow() {
   win = new BrowserWindow({
     width: 1360, height: 860, minWidth: 1100, minHeight: 700,
-    title: '招投标制作工作台',
+    title: '标卷 · TenderBinder',
     backgroundColor: '#f4f6fa',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
   });
