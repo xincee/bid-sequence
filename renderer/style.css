@@ -580,4 +580,47 @@ tr.bx-red td{color:#c62828}
 
 .chip.warnchip{background:#fff1dc;color:#9a5b00}
 
-.askdlg{border:1px solid var(--bd,#ccd);border-radius:10px;padding:16px 20px;min-width:360px}.askdlg::backdrop{background:rgba(0,0,0,.35)}.askdlg input,.askdlg select{width:100%;box-sizing:border-box;margin:2px 0 10px}.askdlg .actions{display:flex;gap:8px;margin-top:6px}
+.askdlg{border:1px solid var(--bd,#ccd);border-radius:10px;padding:16px 20px;min-width:360px}.askdlg::backdrop{background:rgba(0,0,0,.35)}.askdlg input,.askdlg select,.askdlg textarea{width:100%;box-sizing:border-box;margin:2px 0 10px}.askdlg .actions{display:flex;gap:8px;margin-top:6px}
+
+.header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.step-link{font-size:12.5px;padding:6px 4px}
+.form .f select{flex:1}
+
+.card-summary{cursor:pointer;font-size:16px;font-weight:700;list-style:none;display:flex;align-items:center;justify-content:space-between}
+.card-summary small{color:var(--sub);font-weight:400}
+.gov-sub{margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)}
+.gov-sub:first-of-type{margin-top:10px}
+.gov-sub h4{margin:0 0 8px;font-size:14.5px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+
+.subtabs{display:inline-flex;gap:4px;padding:4px;margin-bottom:14px;border:1px solid var(--line);border-radius:10px;background:#f0f1f3}
+.subtab{min-height:34px;margin:0;padding:5px 14px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--sub);font-size:13px}
+.subtab.on{border-color:var(--line);background:var(--card);color:var(--pri-hover);font-weight:650;box-shadow:var(--shadow)}
+
+.file-attach-list{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.file-attach-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;padding:3px 6px;border-radius:6px;background:var(--surface-muted)}
+.file-attach-row .file-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.file-row-actions{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
+.file-row-actions button.sm{margin-right:0;min-height:26px;padding:2px 8px}
+
+.preview-dlg{width:min(960px,92vw);max-width:96vw;max-height:90vh;padding:16px 20px}
+.preview-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.preview-head h3{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preview-body{max-height:72vh;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:12px;background:#f4f5f7;border-radius:8px;padding:12px}
+.preview-body img{max-width:100%;height:auto;border:1px solid var(--line);background:#fff;box-shadow:var(--shadow)}
+.preview-body canvas{max-width:100%;height:auto;border:1px solid var(--line);background:#fff;box-shadow:var(--shadow)}
+.preview-body pre{width:100%;margin:0;padding:12px;background:#fff;border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;word-break:break-word;font-family:Consolas,monospace;font-size:13px}
+.preview-body iframe{width:100%;height:68vh;border:1px solid var(--line);background:#fff}
+
+.remind-dlg{width:min(680px,92vw);max-width:94vw}
+.remind-body{max-height:62vh;overflow:auto}
+.remind-sec{margin-bottom:12px}
+.remind-sec h4{margin:0 0 6px;font-size:14px;color:var(--txt)}
+.remind-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;background:#fafbfe}
+.remind-row .meta{min-width:0;flex:1}
+
+.snip-card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fafbfe}
+.snip-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.snip-content{margin:6px 0 0;font-size:13px;color:var(--sub);white-space:pre-wrap;max-height:110px;overflow:hidden}
+.pers-dyn-warn{display:block;margin-top:3px;font-size:12.5px}
+.lib-item{flex-wrap:wrap}
+.lib-item-files{flex-basis:100%;padding-left:24px}

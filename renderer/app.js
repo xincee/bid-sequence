@@ -16,8 +16,95 @@ const statusIcons = { red: 'error', orange: 'warning', green: 'check' };
 
 let S = {};          // app state from main
 let P = null;        // current project
-let library = [];    // scanned library
+let library = [];    // scanned library (used by library & s5)
 let templates = [];
+let _projSeq = 0;    // monotonic counter for async race safety
+const isStaleProj = (seq, pid) => !P || _projSeq !== seq || (pid && P.id !== pid);
+
+const fmtBytes = b => {
+  if (!Number.isFinite(b) || b <= 0) return '';
+  return b >= 1048576 ? (b / 1048576).toFixed(2) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+};
+const todayStr = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+
+// 统一文件操作按钮：预览 / 打开 / 定位目录
+function fileActionsHtml(filePath, { showName = false } = {}) {
+  if (!filePath) return '';
+  const p = escH(filePath);
+  return `<span class="file-row-actions">${showName ? `<span class="file-name mono" title="${p}">${escH(base(filePath))}</span>` : ''}<button type="button" class="sm" data-fpreview="${p}">预览</button><button type="button" class="sm" data-fopen="${p}">打开</button><button type="button" class="sm" data-fshow="${p}">定位目录</button></span>`;
+}
+function fileListHtml(files) {
+  const arr = (files || []).filter(Boolean);
+  if (!arr.length) return '<span class="tip">无文件</span>';
+  return `<div class="file-attach-list">${arr.map(f => `<div class="file-attach-row">${fileActionsHtml(f, { showName: true })}</div>`).join('')}</div>`;
+}
+function wireFileActions(root = document) {
+  root.querySelectorAll('[data-fpreview]').forEach(b => { b.onclick = e => { e.stopPropagation(); previewFile(b.dataset.fpreview); }; });
+  root.querySelectorAll('[data-fopen]').forEach(b => { b.onclick = e => { e.stopPropagation(); api.call('shell:open', b.dataset.fopen); }; });
+  root.querySelectorAll('[data-fshow]').forEach(b => { b.onclick = e => { e.stopPropagation(); api.call('shell:show', b.dataset.fshow); }; });
+}
+
+let _previewUrls = [];
+function cleanupPreview() {
+  for (const u of _previewUrls) try { URL.revokeObjectURL(u); } catch {}
+  _previewUrls = [];
+  const body = $('#previewBody');
+  if (body) body.innerHTML = '';
+}
+async function previewFile(filePath) {
+  if (!filePath) return;
+  const dlg = $('#previewDlg');
+  const body = $('#previewBody');
+  cleanupPreview();
+  $('#previewTitle').textContent = base(filePath);
+  $('#btnPrevOpen').onclick = () => api.call('shell:open', filePath);
+  $('#btnPrevShow').onclick = () => api.call('shell:show', filePath);
+  $('#btnPrevClose').onclick = () => dlg.close();
+  dlg.onclose = cleanupPreview;
+  body.innerHTML = '<p class="progress">正在加载预览…</p>';
+  if (!dlg.open) dlg.showModal();
+  const ext = String(filePath).toLowerCase().split('.').pop();
+  try {
+    if (['doc', 'docx', 'wps', 'xls', 'xlsx', 'jxzf', 'jxcf', 'bidpkg'].includes(ext)) {
+      body.innerHTML = `<div class="warn" style="width:100%">该格式（.${escH(ext)}）暂不支持弹窗内直接渲染，请点击右上角「用默认程序打开」查看完整排版，或「定位目录」。</div>`;
+      return;
+    }
+    const raw = await api.call('file:read', filePath);
+    const u8 = new Uint8Array(raw);
+    if (['png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp'].includes(ext)) {
+      const mime = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : ext === 'bmp' ? 'image/bmp' : 'image/jpeg';
+      const url = URL.createObjectURL(new Blob([u8], { type: mime }));
+      _previewUrls.push(url);
+      body.innerHTML = `<img src="${url}" alt="${escH(base(filePath))}">`;
+      return;
+    }
+    if (ext === 'pdf') {
+      const doc = await pdfjs.getDocument({ data: u8 }).promise;
+      body.innerHTML = `<p class="tip">共 ${doc.numPages} 页</p>`;
+      const maxRender = Math.min(doc.numPages, 30);
+      for (let i = 1; i <= maxRender; i++) {
+        const page = await doc.getPage(i);
+        const vp0 = page.getViewport({ scale: 1 });
+        const scale = Math.min(1.6, 900 / Math.max(1, vp0.width));
+        const vp = page.getViewport({ scale });
+        const c = document.createElement('canvas');
+        c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        body.appendChild(c);
+      }
+      if (doc.numPages > maxRender) body.insertAdjacentHTML('beforeend', `<p class="tip">仅预览前 ${maxRender} 页（共 ${doc.numPages} 页），完整阅读请点「用默认程序打开」。</p>`);
+      await doc.destroy();
+      return;
+    }
+    let text = new TextDecoder('utf-8', { fatal: false }).decode(u8);
+    if (text.includes('\uFFFD')) { try { text = new TextDecoder('gbk').decode(u8); } catch {} }
+    body.innerHTML = `<pre>${escH(text.slice(0, 80000))}</pre>`;
+  } catch (e) {
+    body.innerHTML = `<div class="err" style="width:100%">预览失败：${escH(e.message)}。可点击右上角「用默认程序打开」。</div>`;
+  }
+}
 
 function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), ms); }
 async function run(btn, fn) {
@@ -31,6 +118,12 @@ async function run(btn, fn) {
 
 // ---------------- 导航 ----------------
 function go(page) {
+  const projPage = $('#page-project');
+  if (page !== 'project' && projPage && projPage.classList.contains('on')) {
+    if ($('#s2') && $('#s2').classList.contains('on')) collectFieldForms();
+    if ($('#s8') && $('#s8').classList.contains('on')) collectPostbidForm();
+    if (P) autoSave();
+  }
   $$('.nav-link').forEach(button => {
     const current = button.dataset.page === page;
     button.classList.toggle('on', current);
@@ -38,6 +131,10 @@ function go(page) {
     else button.removeAttribute('aria-current');
   });
   $$('.page').forEach(p => p.classList.toggle('on', p.id === 'page-' + page));
+  if (page !== 'project') {
+    setS2ProjTag('');
+    if ($('#s8')) $('#s8').dataset.projId = '';
+  }
   if (page === 'home') { renderProjects(); loadExpiryBanner(); }
   if (page === 'library') loadLibrary();
   if (page === 'expiry') loadExpiry();
@@ -50,7 +147,11 @@ function go(page) {
 }
 $$('.nav-link').forEach(button => button.onclick = () => go(button.dataset.page));
 function step(id) {
-  if (P) { P.lastStep = id; autoSave(); }
+  const projPage = $('#page-project');
+  if (P && projPage && projPage.classList.contains('on')) {
+    if ($('#s2') && $('#s2').classList.contains('on')) collectFieldForms();
+    if ($('#s8') && $('#s8').classList.contains('on')) collectPostbidForm();
+  }
   $$('.step-link').forEach(button => {
     const current = button.dataset.step === id;
     button.classList.toggle('on', current);
@@ -58,21 +159,25 @@ function step(id) {
     else button.removeAttribute('aria-current');
   });
   $$('.step').forEach(s => s.classList.toggle('on', s.id === id));
+  if (id !== 's2') setS2ProjTag('');
+  if (id !== 's8' && $('#s8')) $('#s8').dataset.projId = '';
   if (id === 's2') renderFieldForms();
   if (id === 's3') renderFolderStep();
-  if (id === 's4') { renderFillStep(); renderReuse(); loadDengji(P.lastReuseRoot); loadCommit(); }
+  if (id === 's4') { renderFillStep(); renderReuse(); loadDengji(P.lastReuseRoot); loadCommit(); renderGovTechStep(); }
   if (id === 's5') renderComposeStep();
   if (id === 's6') renderJxStep();
-  if (id === 's7') pcFill();
+  if (id === 's7') { pcFill(); renderS7DepositStatus(); }
+  if (id === 's8') renderPostbidStep();
+  if (P) { P.lastStep = id; autoSave(); }
 }
 $$('.step-link').forEach(button => button.onclick = () => step(button.dataset.step));
 
 // ---------------- 拖放工具 ----------------
-function dropZone(el, onFiles) {
-  el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('over'); });
+function dropZone(el, onFiles, opts = {}) {
+  el.addEventListener('dragover', e => { e.preventDefault(); if (opts.stopProp) e.stopPropagation(); el.classList.add('over'); });
   el.addEventListener('dragleave', () => el.classList.remove('over'));
   el.addEventListener('drop', e => {
-    e.preventDefault(); el.classList.remove('over');
+    e.preventDefault(); if (opts.stopProp) e.stopPropagation(); el.classList.remove('over');
     const files = [...e.dataTransfer.files].map(f => api.pathOf(f)).filter(Boolean);
     if (files.length) onFiles(files);
   });
@@ -128,7 +233,7 @@ function renderProjects() {
   $('#projTable tbody').innerHTML = list.map(p => `<tr>
     <td><input type="checkbox" data-projsel="${p.id}"></td><td><a class="link" data-open="${p.id}">${escH(p.name || '(未命名)')}</a><br><small class="tip">${escH((p.fields || {})['项目编号'] || '')}</small></td>
     <td>${escH((p.fields || {})['招标人'] || '')}</td><td>${escH(deadlineOf(p))}</td><td>${countdown(deadlineOf(p))}</td><td>${(p.fields || {})['保证金截止'] ? escH(String(p.fields['保证金截止']).slice(5, 16)) + '<br>' + countdown(String(p.fields['保证金截止']).slice(0, 16)) : ''}</td>
-    <td><span class="badge ${p.status === '已递交' ? 'blue' : p.status === '已完成' ? 'grn' : ''}">${escH(p.status || '准备中')}</span></td>
+    <td><span class="badge ${p.status === '已递交' ? 'blue' : p.status === '已中标(在建)' ? 'org' : p.status === '已完成' ? 'grn' : ''}">${escH(p.status || '准备中')}</span></td>
     <td>${p.folder ? `<button class="sm" data-folder="${escH(p.folder)}">文件夹</button>` : ''}<button class="sm danger" data-del="${p.id}">删除</button></td></tr>`).join('');
   $('#projEmpty').hidden = list.length > 0;
   $('#projEmptyMessage').textContent = S.projects.length
@@ -156,6 +261,18 @@ function renderProjects() {
 }
 $('#search').oninput = renderProjects; $('#statusFilter').onchange = renderProjects;
 $('#btnNew').onclick = () => { newProject(); go('project'); };
+$('#btnImportBidPkg').onclick = () => run('#btnImportBidPkg', async () => {
+  const f = await api.call('dialog:files', { filters: [{ name: '标序交接包', extensions: ['bidpkg'] }] });
+  if (!f || !f.length) return;
+  const r = await api.call('bidpkg:import', { zipPath: f[0] });
+  if (r && r.project) {
+    const idx = S.projects.findIndex(x => x.id === r.project.id);
+    if (idx >= 0) S.projects[idx] = r.project; else S.projects.unshift(r.project);
+    renderProjects();
+    toast(`已导入交接包（${r.fileCount || 0} 个文件）${r.extractedDir ? '：' + r.extractedDir : ''}`, 4500);
+    openProject(r.project.id);
+  }
+});
 dropZone($('#dropNew'), files => {
   newProject();
   P.tenderFiles = files.filter(f => !isClar(f)); P.clarFiles = files.filter(isClar);
@@ -164,78 +281,167 @@ dropZone($('#dropNew'), files => {
 });
 
 // ---------------- 项目 ----------------
+function setS2ProjTag(val) {
+  ['#s2', '#fieldForm', '#bidForm', '#customForm', '#depositForm'].forEach(sel => {
+    const el = $(sel);
+    if (el) el.dataset.projId = val;
+  });
+}
+function resetProjectResultContainers() {
+  setS2ProjTag('');
+  if ($('#s8')) $('#s8').dataset.projId = '';
+  ['#fieldForm', '#bidForm', '#customForm', '#depositForm', '#quoteMismatchWarn', '#depositLiveStatus',
+    '#reqResult', '#warnBox', '#folderResult', '#renameResult', '#nmEvidence', '#nmPreview',
+    '#cbResult', '#cbTable tbody', '#reuseList', '#reuseResult', '#dengjiDocs', '#dengjiPages', '#dengjiResult',
+    '#tplPick', '#fillResult', '#smeOut', '#devOut', '#techMatrixOut',
+    '#persReq', '#persSocialBox', '#persReport', '#composeList', '#composeResult',
+    '#jxInfo', '#jxListPdfs', '#jxTable tbody', '#jxResult',
+    '#s7DepositOut', '#precheckOut', '#disqOut', '#achOut', '#pcOut', '#priceOut', '#packOut',
+    '#consistencyOut', '#darkBidOut', '#residueOut',
+    '#s8OccOut', '#s8Countdown', '#s8SaveOut', '#s8PromoteOut', '#pbReceiptActions'].forEach(sel => {
+    const el = $(sel);
+    if (el) el.innerHTML = '';
+  });
+  ['#cbPm', '#dbSrcPath', '#dbKeywords', '#resKeywords', '#pcTotal', '#pcUpper', '#pcItems',
+    '#pbCaLockId', '#pbAwardDate', '#pbFinalPrice', '#pbFinalUpper', '#pbWinAmount', '#pbReceiptPath', '#pbDepDue', '#pbProtestDue', '#pbNote'].forEach(sel => {
+    const el = $(sel);
+    if (el) el.value = '';
+  });
+  if ($('#pbResult')) $('#pbResult').value = '待开标';
+  if ($('#pbDepStatus')) $('#pbDepStatus').value = '未退还';
+  if ($('#pbProtestStatus')) $('#pbProtestStatus').value = '无异议';
+  if ($('#resFileHint')) $('#resFileHint').textContent = '';
+  if ($('#reuseTableWrap')) $('#reuseTableWrap').style.display = 'none';
+  if ($('#cbFile')) $('#cbFile').textContent = '（未找到）';
+  if ($('#cbDest')) $('#cbDest').textContent = '';
+  if ($('#dengjiFile')) $('#dengjiFile').textContent = '（未找到）';
+  if ($('#dengjiDest')) $('#dengjiDest').textContent = '';
+  if ($('#jxDest')) $('#jxDest').textContent = '';
+  _lastCheckedFiles = []; _resPickedFiles = [];
+}
 function newProject() {
-  P = { id: null, name: '', status: '准备中', tenderFiles: [], clarFiles: [], fields: {}, fieldsMeta: {}, sections: {}, changes: [], custom: {}, bid: { 投标报价: '', 投标日期: '' }, folder: '', composeOrder: null };
+  _projSeq++;
+  P = { id: null, name: '', status: '准备中', tenderFiles: [], clarFiles: [], fields: {}, fieldsMeta: {}, sections: {}, changes: [], custom: {}, bid: { 投标报价: '', 投标日期: '' }, deposit: {}, postbid: {}, sme: {}, folder: '', composeOrder: null };
   $('#projTitle').textContent = '新建项目'; $('#projStatus').value = '准备中';
-  $('#reqResult').innerHTML = ''; $('#warnBox').innerHTML = ''; $('#folderResult').innerHTML = ''; $('#fillResult').innerHTML = ''; $('#composeResult').innerHTML = '';
+  resetProjectResultContainers();
   reuseSources = []; reuseRows = []; reuseAnalysis = null; dengji = null;
   renderFileLists(); updateJxTab(); step('s1'); drawSwitcher();
 }
 function openProject(id) {
-  P = JSON.parse(JSON.stringify(S.projects.find(p => p.id === id)));
-  P.custom = P.custom || {}; P.bid = P.bid || {};
+  const found = S.projects.find(p => p.id === id);
+  if (!found) return toast('找不到该项目');
+  _projSeq++;
+  P = JSON.parse(JSON.stringify(found));
+  P.tenderFiles = Array.isArray(P.tenderFiles) ? P.tenderFiles : [];
+  P.clarFiles = Array.isArray(P.clarFiles) ? P.clarFiles : [];
+  P.fields = P.fields || {};
+  P.fieldsMeta = P.fieldsMeta || {};
+  P.sections = P.sections || {};
+  P.changes = Array.isArray(P.changes) ? P.changes : [];
+  P.custom = P.custom || {}; P.bid = P.bid || {}; P.deposit = P.deposit || {}; P.postbid = P.postbid || {}; P.sme = P.sme || {};
   $('#projTitle').textContent = P.name || '项目'; $('#projStatus').value = P.status || '准备中';
-  $('#warnBox').innerHTML = ''; $('#folderResult').innerHTML = P.folder ? `<div class="ok">项目文件夹：${escH(P.folder)}</div>` : ''; $('#fillResult').innerHTML = ''; $('#composeResult').innerHTML = '';
+  resetProjectResultContainers();
+  $('#folderResult').innerHTML = P.folder ? `<div class="ok">项目文件夹：${escH(P.folder)}</div>` : '';
   reuseSources = (P.reuseSources || []).slice(); reuseRows = (P.reuseRows || []).map(r => ({ ...r })); reuseAnalysis = null; dengji = null;
-  $('#reuseTableWrap').style.display = 'none'; $('#reuseResult').innerHTML = ''; $('#dengjiResult').innerHTML = ''; $('#cbResult').innerHTML = ''; $('#renameResult').innerHTML = '';
   renderFileLists(); renderReq(); updateJxTab(); go('project'); drawSwitcher();
   const last = P.lastStep || 's1'; P.lastStep = last; step(last);
 }
 function updateJxTab() { $('#tabS6').style.display = P && P.jx && P.jx.catalog && P.jx.catalog.length ? '' : 'none'; }
 async function saveProject(silent) {
+  if (!P) return null;
+  const seq = _projSeq;
+  const targetP = P;
   collectFieldForms();
-  P.name = (P.fields['项目名称'] || P.name || '未命名项目');
-  P.status = $('#projStatus').value;
-  P = await api.call('project:save', P);
-  const i = S.projects.findIndex(x => x.id === P.id);
-  if (i >= 0) S.projects[i] = JSON.parse(JSON.stringify(P)); else S.projects.unshift(JSON.parse(JSON.stringify(P)));
-  $('#projTitle').textContent = P.name;
+  collectPostbidForm();
+  targetP.name = (targetP.fields['项目名称'] || targetP.name || '未命名项目');
+  targetP.status = $('#projStatus').value;
+  const saved = await api.call('project:save', targetP);
+  if (saved) {
+    if (saved.id) targetP.id = saved.id;
+    if (saved.createdAt) targetP.createdAt = saved.createdAt;
+    if (saved.updatedAt) targetP.updatedAt = saved.updatedAt;
+  }
+  const snap = JSON.parse(JSON.stringify(targetP));
+  const i = S.projects.findIndex(x => x.id === snap.id);
+  if (i >= 0) S.projects[i] = snap; else S.projects.unshift(snap);
+  if (_projSeq === seq && P === targetP) {
+    const hadTag = $('#s2') && $('#s2').classList.contains('on') && $('#s2').dataset.projId;
+    const hadS8Tag = $('#s8') && $('#s8').classList.contains('on') && $('#s8').dataset.projId;
+    if (hadTag) setS2ProjTag(P.id || '__new__');
+    if (hadS8Tag) $('#s8').dataset.projId = P.id || '__new__';
+    $('#projTitle').textContent = P.name;
+  }
   if (!silent) toast('已保存');
+  return targetP;
+}
+async function ensureProjectSaved() {
+  if (!P) throw new Error('先打开一个项目');
+  await saveProject(true);
+  return P;
 }
 $('#btnSaveProj').onclick = () => run('#btnSaveProj', () => saveProject());
 $('#projStatus').onchange = () => P && P.id && saveProject(true);
+$('#btnExportBidPkg').onclick = () => run('#btnExportBidPkg', async () => {
+  await ensureProjectSaved();
+  const outPath = await api.call('dialog:save', { defaultPath: (P.name || '项目') + '.bidpkg', filters: [{ name: '标序交接包', extensions: ['bidpkg'] }] });
+  if (!outPath) return;
+  const r = await api.call('bidpkg:export', { projectId: P.id, outPath });
+  toast(`已导出交接包（${r.fileCount || 0} 个文件）`, 4000);
+  api.call('shell:show', r.path || outPath);
+});
 
 function renderFileLists() {
-  const li = (arr, key) => arr.map((f, i) => `<li><span title="${escH(f)}">${escH(base(f))}</span><button class="sm" data-rm="${key}:${i}">移除</button></li>`).join('');
+  if (!P) return;
+  const li = (arr, key) => (arr || []).map((f, i) => `<li><span title="${escH(f)}">${escH(base(f))}</span><button class="sm" data-rm="${key}:${i}">移除</button></li>`).join('');
   $('#tenderList').innerHTML = li(P.tenderFiles, 'tenderFiles');
   $('#clarList').innerHTML = li(P.clarFiles, 'clarFiles');
-  $$('[data-rm]').forEach(b => b.onclick = () => { const [k, i] = b.dataset.rm.split(':'); P[k].splice(+i, 1); renderFileLists(); });
+  $$('[data-rm]').forEach(b => b.onclick = () => { const [k, i] = b.dataset.rm.split(':'); (P[k] = P[k] || []).splice(+i, 1); renderFileLists(); });
 }
-const addFiles = (key, files) => { for (const f of files) if (!P[key].includes(f)) P[key].push(f); renderFileLists(); };
+const addFiles = (key, files) => { if (!P) return; P[key] = P[key] || []; for (const f of files || []) if (!P[key].includes(f)) P[key].push(f); renderFileLists(); };
 dropZone($('#dropTender'), f => addFiles('tenderFiles', f));
 dropZone($('#dropClar'), f => addFiles('clarFiles', f));
 $('#pickTender').onclick = async () => addFiles('tenderFiles', await api.call('dialog:files', { filters: DOC_FILTER }));
 $('#pickClar').onclick = async () => addFiles('clarFiles', await api.call('dialog:files', { filters: DOC_FILTER }));
 
 async function doExtract() {
-  if (!P.tenderFiles.length) return toast('请先放入招标文件');
+  if (!P || !P.tenderFiles.length) return toast('请先放入招标文件');
+  const seq = _projSeq, pid = P.id;
   await run('#btnExtract', async () => {
     $('#reqResult').innerHTML = '<p class="progress">正在读取和分析文件…（大PDF可能要十几秒）</p>';
     const r = await api.call('req:extract', { tenderFiles: P.tenderFiles, clarFiles: P.clarFiles });
+    if (isStaleProj(seq, pid)) return;
     // 重新解析：上次从招标文件读出来、这次没读到、用户也没改过的字段要清掉，不能把上一份招标文件的值带到这一份（2026-11-26）
     for (const [k, m] of Object.entries(P.fieldsMeta || {})) if (!r.fields[k] && m && m.source !== 'AI解析' && P.fields[k] === (m.iso || m.value)) delete P.fields[k];
     P.fieldsMeta = r.fields; P.sections = r.sections; P.persReq = null; P.changes = r.changes || []; P.missing = r.missing;
+    P.composeOrder = null; P.disq = { checked: {} }; P.cbEdits = {}; P.dengjiState = null; delete P._quoteWarn;
     P.jx = r.jx || null; P.jxPicks = null; P.extras = r.extras || null; P.sourceFiles = r.sourceFiles || []; P.commitBook = r.commitBook || null; P.naming = r.naming || null; P.bxMatch = r.bxMatch || null; P.nm = null;
     // 已有同名项目（比如从标讯建的）就合并进去，不重复建
     if (!P.id) {
       const nn = x => String(x || '').replace(/[\s（）()\-—]/g, '');
       const ex = S.projects.find(q => q.id && nn(q.fields && q.fields['项目名称']) && (nn(q.fields['项目名称']) === nn(P.fields['项目名称']) || (P.bxMatch && q.bxMatch && q.bxMatch.id === P.bxMatch.id)));
-      if (ex) { P.id = ex.id; P.createdAt = ex.createdAt; if (!P.folder) P.folder = ex.folder; P.bid = { ...(ex.bid || {}), ...P.bid }; P.status = ex.status || P.status; toast('已合并到已有项目：' + (ex.name || ''), 4000); }
+      if (ex) { P.id = ex.id; P.createdAt = ex.createdAt; if (!P.folder) P.folder = ex.folder; P.bid = { ...(ex.bid || {}), ...P.bid }; P.deposit = { ...(ex.deposit || {}), ...(P.deposit || {}) }; P.postbid = { ...(ex.postbid || {}), ...(P.postbid || {}) }; P.status = ex.status || P.status; toast('已合并到已有项目：' + (ex.name || ''), 4000); }
     }
     P._text = r.preview; P._clarText = r.clarText;
     // 字段值：已有手改的不覆盖空值
     for (const [k, v] of Object.entries(r.fields)) P.fields[k] = v.iso || v.value;
     if (!P.bid.投标日期 && P.fields['开标时间']) P.bid.投标日期 = P.fields['开标时间'].slice(0, 10);
+    // 重置依赖旧解析结果的展示容器
+    ['#persReport', '#persReq', '#persSocialBox', '#composeList', '#composeResult', '#cbResult', '#precheckOut', '#disqOut', '#achOut', '#pcOut', '#packOut', '#consistencyOut', '#quoteMismatchWarn'].forEach(sel => {
+      const el = $(sel); if (el) el.innerHTML = '';
+    });
     $('#warnBox').innerHTML = (r.warnings || []).map(w => `<div class="warn">${uiIcon('warning')}${escH(w)}</div>`).join('');
     renderReq(); updateJxTab();
     await saveProject(true);
-    toast(P.jx ? '解析完成：已读取新点招标文件，可到「⑥ 新点投标文件」一键生成' : '解析完成，已保存为项目', 4000);
+    if (isStaleProj(seq, P && P.id)) return;
+    toast(P.jx ? '解析完成：已读取新点招标文件，可到「新点投标文件」一键生成' : '解析完成，已保存为项目', 4000);
   });
 }
 $('#btnExtract').onclick = doExtract;
 $('#btnAI').onclick = () => run('#btnAI', async () => {
-  if (!P._text) { toast('先点「开始解析」读取文件'); return; }
+  if (!P || !P._text) { toast('先点「开始解析」读取文件'); return; }
+  const seq = _projSeq, pid = P.id;
   const r = await api.call('ai:extract', { text: P._text, clarText: P._clarText });
+  if (isStaleProj(seq, pid)) return;
   for (const [k, v] of Object.entries(r.fields || {})) if (v) { P.fields[k] = v; P.fieldsMeta[k] = { ...(P.fieldsMeta[k] || {}), value: v, source: 'AI解析' }; }
   for (const [k, arr] of Object.entries(r.sections || {})) if (arr && arr.length) P.sections[k] = arr;
   if (r.changes && r.changes.length) P.changes = r.changes.map(t => ({ from: 'AI', text: t }));
@@ -269,14 +475,17 @@ function renderReq() {
   const miss = (P.missing || []).filter(k => !F[k]);
   const ch = (P.changes || []);
   const secs = Object.entries(P.sections || {}).map(([k, arr]) => `<details class="req-sec card"><summary><b>${escH(k)}</b> <span class="badge">${arr.length}</span></summary>${arr.length ? `<ul>${arr.map(l => `<li class="${/★|否决|无效|废标/.test(l) ? 'kill' : ''}">${escH(l)} <a class="src" data-src="${escH(l.replace(/^【[^】]*】/, '').split('：')[0])}">原文</a></li>`).join('')}</ul>` : '<p class="tip">未识别到</p>'}</details>`).join('');
+  const listPdfs = (P.jx && P.jx.listPdfs) || [];
   $('#reqResult').innerHTML = `<div class="card"><h3>要点速览 <small>（黄色=答疑改过；鼠标停留看原文）</small></h3><div class="quick">${quick}</div>
     ${(P.extras && P.extras.special || []).length ? `<h3 style="margin-top:14px">特殊要求（${P.extras.special.length}项）</h3><div class="chips">${P.extras.special.map(x => `<span class="chip warnchip" title="${escH(x.src)}">${escH(x.label)} <a class="src" data-src="${escH(x.src)}">原文</a></span>`).join('')}</div>` : ''}
     ${cm.length ? `<h3 style="margin-top:14px">要交的承诺（${cm.length}项）</h3><div class="chips">${cm.map(c => `<span class="chip">${escH(c)} <a class="src" data-src="${escH(c.replace(/（.*$/, '').replace(/^资审承诺书：.*/, '相关投标承诺'))}">原文</a></span>`).join('')}</div>` : ''}
     ${(P.commitBook || []).some(r => r.value) ? `<h3 style="margin-top:14px">投标承诺书（招标文件写了的；没写的不改你的原文）</h3><div class="quick">${P.commitBook.filter(r => [2, 3, 4, 5, 6, 7, 8, 9, 10].includes(r.no) && r.value).map(r => `<div class="qi" title="${escH(r.value)}"><span>${escH(r.label.replace(/达到自报质量等级（优良工程奖）的质量经济奖/, '优良工程奖').replace(/达不到自报质量等级的质量经济罚金/, '质量罚金').replace(/实行工程履约担保的/, '履约担保'))}</span><b>${escH(cut(r.value.replace(/\n/g, ' '), 30))}</b></div>`).join('')}</div>` : ''}
     ${ch.length ? `<h3 style="margin-top:14px">答疑改了什么（${ch.length}条）</h3><ul class="short">${ch.map(c => `<li title="${escH(c.text)}">${escH(cut(c.text, 60))} <a class="src" data-src="${escH(c.text)}">原文</a></li>`).join('')}</ul>` : ''}
+    ${listPdfs.length ? `<h3 style="margin-top:14px">工程量清单（${listPdfs.length}份）</h3>${fileListHtml(listPdfs)}` : ''}
     ${P.bxMatch ? `<p class="tip">${uiIcon('inbox')}已匹配标讯：${escH(P.bxMatch.name)}（${escH(P.bxMatch.sheet)}，相似度${Math.min(100, P.bxMatch.score || 100)}%）· 人员要求：${escH(cut(P.bxMatch.req || '', 80))} · 社保：<b>${escH(P.bxMatch.insurance || '无')}</b></p>` : ''}
-    ${miss.length ? `<p class="tip red">没找到：${miss.map(escH).join('、')}（到②手动补）</p>` : ''}</div>
+    ${miss.length ? `<p class="tip red">没找到：${miss.map(escH).join('、')}（到「项目信息」手动补）</p>` : ''}</div>
     <p class="tip">详细条款（默认折叠，点开看）：</p>${secs}`;
+  wireFileActions($('#reqResult'));
   $$('#reqResult a.src').forEach(a => a.onclick = async e => {
     e.preventDefault(); e.stopPropagation();
     const files = (P.sourceFiles && P.sourceFiles.length) ? P.sourceFiles : [...P.tenderFiles, ...P.clarFiles];
@@ -285,18 +494,121 @@ function renderReq() {
   });
 }
 
-// ---- ② 项目信息 ----
+// ---- 项目信息（s2） ----
 const PROJECT_KEYS = ['项目名称', '项目编号', '标段', '标段编号', '保证金截止', '评标办法', '延误赔偿', '赔偿限额', '履约担保', '投标有效期', '招标人', '招标代理', '项目地点', '最高限价', '投标保证金', '工期', '质量标准', '投标截止时间', '开标时间', '开标地点', '资金来源'];
 function fInput(key, val, meta, prefix) {
   const m = meta || {};
   return `<div class="f ${m.clarified ? 'clar' : ''}"><label>${escH(key)}</label><input data-${prefix}="${escH(key)}" value="${escH(val ?? '')}" title="${escH(m.clarified ? '澄清修改，原：' + (m.old || '') : (m.source || ''))}"></div>`;
 }
+function normProjName(s) {
+  return String(s || '')
+    .replace(/[\s（）()【】\[\]“”"'、，,。.\-—_:：]/g, '')
+    .replace(/(?:招标公告|招标文件|采购公告|施工招标|工程施工|施工|工程项目|工程|项目)$/g, '');
+}
+function isProjectNameMatch(quoteName, projName) {
+  const a = normProjName(quoteName), b = normProjName(projName);
+  if (!a || !b) return true;
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) >= 4 && (a.includes(b) || b.includes(a))) return true;
+  const g = s => { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const k = s.slice(i, i + 2); m.set(k, (m.get(k) || 0) + 1); } return m; };
+  const A = g(a), B = g(b); let inter = 0;
+  for (const [k, v] of A) inter += Math.min(v, B.get(k) || 0);
+  const dice = (2 * inter) / Math.max(1, (a.length - 1) + (b.length - 1));
+  return dice >= 0.65;
+}
+function renderQuoteMismatchWarn() {
+  const box = $('#quoteMismatchWarn');
+  if (!box) return;
+  if (!P || !P._quoteWarn) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="err" style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span>${uiIcon('error')}${escH(P._quoteWarn)}</span><button type="button" class="sm" id="btnDismissQuoteWarn">已知晓</button></div>`;
+  $('#btnDismissQuoteWarn').onclick = () => { if (P) delete P._quoteWarn; renderQuoteMismatchWarn(); };
+}
+function evalDepositPreview(project) {
+  const dep = (project && project.deposit) || {};
+  const bz = String((project && project.fields && project.fields['投标保证金']) || '').trim();
+  const hasAny = Boolean(dep.method || dep.fromBasicAccount !== undefined || dep.receiptNo || dep.lotBound !== undefined || dep.guaranteeExpiry || dep.paidAt || dep.exempt);
+  if (dep.exempt || dep.method === '免缴') return { level: 'green', text: '已选择免缴投标保证金（请核对是否须附免缴承诺函）' };
+  if (!hasAny) return { level: 'orange', text: bz ? `招标文件保证金：${bz}（尚未填写缴纳方式/基本户/标段绑定核验）` : '尚未登记保证金或电子保函核验信息' };
+  const msgs = [];
+  let level = 'green';
+  const bump = lv => { if (lv === 'red') level = 'red'; else if (lv === 'orange' && level !== 'red') level = 'orange'; };
+  if (!dep.method) { bump('orange'); msgs.push('未选缴纳方式'); }
+  if (dep.fromBasicAccount === false) { bump('red'); msgs.push('非企业基本存款账户转出（废标风险）'); }
+  else if (dep.method === '现金' && dep.fromBasicAccount !== true) { bump('orange'); msgs.push('现金保证金未勾选基本户转出'); }
+  if (!String(dep.receiptNo || '').trim() && dep.method) { bump('orange'); msgs.push('未填回单/保单号'); }
+  if (dep.lotBound === false) { bump('red'); msgs.push('未绑定到对应标段（废标风险）'); }
+  else if (dep.method === '电子保函' && dep.lotBound !== true) { bump('orange'); msgs.push('电子保函未勾选绑定标段'); }
+  if (dep.method === '电子保函') {
+    if (!dep.guaranteeExpiry) { bump('orange'); msgs.push('未填电子保函有效期'); }
+    else {
+      const bidRaw = String((project.fields && (project.fields['开标时间'] || project.fields['投标截止时间'])) || (project.bid && project.bid.投标日期) || '');
+      const bm = bidRaw.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+      const em = String(dep.guaranteeExpiry).match(/^(\d{4})-(\d{2})-(\d{2})/);
+      const valM = String(dep.bidValidityDays || (project.fields && project.fields['投标有效期']) || '').match(/(\d+)/);
+      const valDays = valM ? parseInt(valM[1], 10) : 0;
+      if (bm && em) {
+        const bidD = new Date(+bm[1], +bm[2] - 1, +bm[3]);
+        const expD = new Date(+em[1], +em[2] - 1, +em[3]);
+        if (expD < bidD) { bump('red'); msgs.push(`保函有效期(${dep.guaranteeExpiry})早于开标日`); }
+        else if (valDays > 0) {
+          const reqD = new Date(bidD.getFullYear(), bidD.getMonth(), bidD.getDate() + valDays + 30);
+          const reqIso = `${reqD.getFullYear()}-${String(reqD.getMonth() + 1).padStart(2, '0')}-${String(reqD.getDate()).padStart(2, '0')}`;
+          if (expD < reqD) { bump('red'); msgs.push(`保函有效期(${dep.guaranteeExpiry})短于「投标有效期(${valDays}天)+30天」(${reqIso})`); }
+          else msgs.push(`保函有效期满足投标有效期(${valDays}天)+30天`);
+        }
+      }
+    }
+  }
+  if (!msgs.length) msgs.push('保证金/保函关键核验项已确认');
+  return { level, text: msgs.join('；') };
+}
+function renderDepositLiveStatus() {
+  const el = $('#depositLiveStatus');
+  if (!el || !P) return;
+  const st = evalDepositPreview(P);
+  const cls = st.level === 'red' ? 'err' : st.level === 'orange' ? 'warn' : 'ok';
+  el.innerHTML = `<div class="${cls}">${uiIcon(statusIcons[st.level] || 'warning')}${escH(st.text)}</div>`;
+}
 function renderFieldForms() {
+  if (!P) return;
+  const tag = P.id || '__new__';
+  setS2ProjTag(tag);
   const keys = [...new Set([...PROJECT_KEYS, ...Object.keys(P.fields)])].filter(k => !['招标人联系人', '招标人电话'].includes(k) || P.fields[k]);
   $('#fieldForm').innerHTML = keys.map(k => fInput(k, P.fields[k], P.fieldsMeta[k], 'pf')).join('');
   $('#bidForm').innerHTML = fInput('投标报价', P.bid.投标报价, null, 'bid') + `<div class="f"><label>投标报价大写</label><input id="bidUpper" readonly placeholder="填报价后自动生成"></div>` + fInput('投标日期', P.bid.投标日期, null, 'bid') + fInput('项目经理', P.bid.项目经理 || '', null, 'bid');
-  const up = async () => { const v = $('[data-bid="投标报价"]').value; $('#bidUpper').value = v ? await api.call('rmb:upper', v) : ''; };
+  const up = async () => { const seq = _projSeq, pid = P && P.id; const v = $('[data-bid="投标报价"]').value; const txt = v ? await api.call('rmb:upper', v) : ''; if (!isStaleProj(seq, pid) && $('#bidUpper')) $('#bidUpper').value = txt; };
   $('[data-bid="投标报价"]').oninput = up; up();
+  renderQuoteMismatchWarn();
+
+  const dep = P.deposit || {};
+  const boolVal = v => v === true ? 'true' : v === false ? 'false' : '';
+  $('#depositForm').innerHTML = `
+    <div class="f"><label>缴纳方式</label><select data-dep="method">
+      <option value="" ${!dep.method ? 'selected' : ''}>（未填写）</option>
+      <option value="现金" ${dep.method === '现金' ? 'selected' : ''}>现金 / 基本户转账</option>
+      <option value="电子保函" ${dep.method === '电子保函' ? 'selected' : ''}>电子保函 / 担保保险</option>
+      <option value="免缴" ${dep.method === '免缴' || dep.exempt ? 'selected' : ''}>免缴</option>
+    </select></div>
+    <div class="f"><label>基本户转出</label><select data-dep="fromBasicAccount">
+      <option value="" ${boolVal(dep.fromBasicAccount) === '' ? 'selected' : ''}>（未核对）</option>
+      <option value="true" ${boolVal(dep.fromBasicAccount) === 'true' ? 'selected' : ''}>已确认从企业基本户转出</option>
+      <option value="false" ${boolVal(dep.fromBasicAccount) === 'false' ? 'selected' : ''}>非基本户转出（风险）</option>
+    </select></div>
+    <div class="f"><label>回单/保单号</label><input data-dep="receiptNo" value="${escH(dep.receiptNo || '')}" placeholder="银行回单流水号 / 电子保函保单号"></div>
+    <div class="f"><label>绑定标段</label><select data-dep="lotBound">
+      <option value="" ${boolVal(dep.lotBound) === '' ? 'selected' : ''}>（未核对）</option>
+      <option value="true" ${boolVal(dep.lotBound) === 'true' ? 'selected' : ''}>已确认绑定本项目/标段</option>
+      <option value="false" ${boolVal(dep.lotBound) === 'false' ? 'selected' : ''}>未绑定标段（风险）</option>
+    </select></div>
+    <div class="f"><label>保函有效期至</label><input type="date" data-dep="guaranteeExpiry" value="${escH(dep.guaranteeExpiry || '')}"></div>
+    <div class="f"><label>缴纳/出函时间</label><input data-dep="paidAt" value="${escH(dep.paidAt || '')}" placeholder="YYYY-MM-DD HH:mm"></div>
+    <div class="f"><label>投标有效期(天)</label><input type="number" min="0" data-dep="bidValidityDays" value="${escH(dep.bidValidityDays ?? '')}" placeholder="${escH(P.fields['投标有效期'] || '如 90')}"></div>`;
+  $$('#depositForm [data-dep]').forEach(el => {
+    const onDepChange = () => { collectFieldForms(); renderDepositLiveStatus(); };
+    el.onchange = onDepChange;
+    if (el.tagName === 'INPUT') el.oninput = onDepChange;
+  });
+  renderDepositLiveStatus();
   renderCustom('#customForm', P.custom, 'pc');
 }
 function renderCustom(sel, obj, prefix) {
@@ -309,17 +621,47 @@ function readCustom(sel, prefix) {
 }
 function collectFieldForms() {
   if (!P) return;
+  const expectedId = P.id || '__new__';
+  const s2 = $('#s2');
+  const projPage = $('#page-project');
+  if (!s2 || !projPage || !projPage.classList.contains('on') || !s2.classList.contains('on') || s2.dataset.projId !== expectedId) return;
   $$('[data-pf]').forEach(i => { P.fields[i.dataset.pf] = i.value.trim(); });
   $$('[data-bid]').forEach(i => { P.bid[i.dataset.bid] = i.value.trim(); });
+  if ($('#depositForm') && $('#depositForm').children.length) {
+    const dep = P.deposit || {};
+    const val = k => { const el = $(`#depositForm [data-dep="${k}"]`); return el ? el.value : ''; };
+    const parseTri = s => s === 'true' ? true : s === 'false' ? false : undefined;
+    dep.method = val('method');
+    dep.exempt = dep.method === '免缴' ? true : undefined;
+    const fba = parseTri(val('fromBasicAccount'));
+    if (fba === undefined) delete dep.fromBasicAccount; else dep.fromBasicAccount = fba;
+    dep.receiptNo = val('receiptNo').trim();
+    const lb = parseTri(val('lotBound'));
+    if (lb === undefined) delete dep.lotBound; else dep.lotBound = lb;
+    dep.guaranteeExpiry = val('guaranteeExpiry').trim();
+    dep.paidAt = val('paidAt').trim();
+    const bvd = val('bidValidityDays').trim();
+    if (bvd) dep.bidValidityDays = Number(bvd) || bvd; else delete dep.bidValidityDays;
+    P.deposit = dep;
+  }
   if ($('#customForm').children.length) P.custom = readCustom('#customForm', 'pc');
 }
 $('#btnReadPrice').onclick = () => run('#btnReadPrice', async () => {
-  const f = await api.call('dialog:files', { filters: [{ name: '报价文件', extensions: ['pdf', 'docx', 'doc'] }] });
-  if (!f.length) return;
+  if (!P) return toast('先打开一个项目');
+  const seq = _projSeq, pid = P.id;
+  const f = await api.call('dialog:files', { filters: [{ name: '报价文件', extensions: ['pdf', 'docx', 'doc', 'xlsx', 'xls'] }] });
+  if (!f.length || isStaleProj(seq, pid)) return;
   const r = await api.call('bid:readPrice', f[0]);
+  if (isStaleProj(seq, pid)) return;
   if (!r.投标报价) return toast('没在这个文件里找到「投标总价（小写）」');
-  collectFieldForms(); P.bid.投标报价 = r.投标报价; renderFieldForms();
-  toast('已读取投标总价：' + r.投标报价 + ' 元' + (r.工程名称 && P.fields['项目名称'] && !r.工程名称.includes(P.fields['项目名称'].slice(0, 6)) ? '（注意：报价文件工程名称是「' + r.工程名称 + '」，和本项目不一致）' : ''), 6000);
+  collectFieldForms(); P.bid.投标报价 = r.投标报价;
+  if (r.工程名称 && P.fields['项目名称'] && !isProjectNameMatch(r.工程名称, P.fields['项目名称'])) {
+    P._quoteWarn = `报价文件工程名称「${r.工程名称}」与本项目名称「${P.fields['项目名称']}」不一致，请核对是否选错报价文件！`;
+  } else {
+    delete P._quoteWarn;
+  }
+  renderFieldForms();
+  toast('已读取投标总价：' + r.投标报价 + ' 元');
 });
 $('#btnAddCustom').onclick = () => { collectFieldForms(); P.custom = { ...readCustom('#customForm', 'pc'), ['']: '' }; const c = P.custom; delete c['']; renderCustom('#customForm', { ...c, ' ': '' }, 'pc'); $$('#customForm [data-pck]').pop().value = ''; };
 
@@ -395,7 +737,7 @@ async function renderFillStep() {
   await loadTemplateList();
   const sel = new Set(P.tplSelected || templates.filter(t => ['.docx', '.xlsx'].includes(t.ext)).map(t => t.path));
   $('#tplPick').innerHTML = templates.length ? templates.map(t => `<label><input type="checkbox" data-tpl="${escH(t.path)}" ${sel.has(t.path) ? 'checked' : ''} ${['.doc', '.xls'].includes(t.ext) ? 'disabled' : ''}> ${escH(t.rel)} ${['.doc', '.xls'].includes(t.ext) ? '<span class="red">（旧格式，请另存为 .docx/.xlsx）</span>' : ''}</label>`).join('') : '<p class="tip">模板库是空的：去「模板库」导入投标函、授权委托书等模板。</p>';
-  $('#fillDest').textContent = P.folder ? joinP(P.folder, S.settings.filledSub) : '（请先在第③步生成项目文件夹；否则会让你选择输出位置）';
+  $('#fillDest').textContent = P.folder ? joinP(P.folder, S.settings.filledSub || '04 商务标') : '（请先在「生成文件夹」生成项目文件夹；否则会让你选择输出位置）';
 }
 $('#btnTplAll').onclick = () => $$('[data-tpl]:not(:disabled)').forEach(c => c.checked = true);
 $('#btnTplNone').onclick = () => $$('[data-tpl]').forEach(c => c.checked = false);
@@ -424,7 +766,7 @@ async function renderReuse() {
   if (P.lastSet && sets.some(x => x.path === P.lastSet)) $('#setPick').value = P.lastSet;
   drawReuseList();
   if (reuseRows.length && !reuseAnalysis) { reuseAnalysis = { files: [], candidates: [] }; drawReuseTable(await fillValues()); $('#reuseTableWrap').style.display = ''; }
-  $('#reuseDest').textContent = P.folder || '（请先在第③步生成项目文件夹；否则会让你选择输出位置）';
+  $('#reuseDest').textContent = P.folder || '（请先在「生成文件夹」生成项目文件夹；否则会让你选择输出位置）';
 }
 function drawReuseList() {
   $('#reuseList').innerHTML = reuseSources.map((f, i) => `<li><span title="${escH(f)}">${escH(base(f))}</span><button class="sm" data-rrm="${i}">移除</button></li>`).join('');
@@ -461,7 +803,7 @@ $('#btnReuseAnalyze').onclick = () => run('#btnReuseAnalyze', async () => {
 function drawReuseTable(v) {
   $('#reuseTable tbody').innerHTML = reuseRows.map((r, i) => `<tr><td><input type="checkbox" data-ron="${i}" ${r.on ? 'checked' : ''}></td><td>${escH(r.key)}</td>
     <td><input data-rold="${i}" value="${escH(r.old)}" style="width:100%"></td>
-    <td><input data-rnew="${i}" value="${escH(r.new)}" style="width:100%" placeholder="${r.key === '投标报价' || r.key === '投标报价大写' ? '在②填投标报价后自动带出' : (['工期', '延误赔偿', '履约担保', '最高限价'].includes(r.key) && !r.new ? '招标文件没读到可用的数字：不填=文件里仍是旧值，请核对' : '')}"></td>
+    <td><input data-rnew="${i}" value="${escH(r.new)}" style="width:100%" placeholder="${r.key === '投标报价' || r.key === '投标报价大写' ? '在「项目信息」填投标报价后自动带出' : (['工期', '延误赔偿', '履约担保', '最高限价'].includes(r.key) && !r.new ? '招标文件没读到可用的数字：不填=文件里仍是旧值，请核对' : '')}"></td>
     <td><small class="tip">${escH((r.files || []).join('、'))}</small></td></tr>`).join('') || '<tr><td colspan="5" class="tip">没有识别到旧项目信息，可以手动添加</td></tr>';
   $$('[data-ron]').forEach(c => c.onchange = () => { reuseRows[+c.dataset.ron].on = c.checked; });
   $$('[data-rold]').forEach(c => c.oninput = () => { reuseRows[+c.dataset.rold].old = c.value; });
@@ -476,7 +818,7 @@ function noNameHtml() {
   if (!nn.length) return '';
   const sug = [];
   for (const f of nn) for (const k of ['招标人', '项目名称']) for (const x of ((f.suspects || {})[k] || [])) if (!sug.some(s => s[0] === k && s[1] === x)) sug.push([k, x]);
-  return `<div class="warn">${uiIcon('warning')}这几份承诺书/函没认出旧招标人和旧项目名称：${nn.map(f => escH(f.rel)).join('、')}。<br>如果是<b>空白文件</b>，点「开始套用」会直接把招标人、项目名称、日期等填进横线/空格；如果是<b>填过的旧文件</b>，说明写法没收录，请把旧名称手动「添加一行」${sug.length ? '，或点下面疑似的旧名称加入：<br>' + sug.slice(0, 10).map(s => `<button class="sm" data-sug="${escH(JSON.stringify(s))}">${escH(s[0])}：${escH(s[1])}</button>`).join(' ') : ''}</div>`;
+  return `<div class="warn">${uiIcon('warning')}这几份承诺书/函没认出旧招标人和旧项目名称：${nn.map(f => escH(f.rel)).join('、')}。<br>如果是<b>空白文件</b>，点「一键修改并生成」会直接把招标人、项目名称、日期等填进横线/空格；如果是<b>填过的旧文件</b>，说明写法没收录，请把旧名称手动「添加一行」${sug.length ? '，或点下面疑似的旧名称加入：<br>' + sug.slice(0, 10).map(s => `<button class="sm" data-sug="${escH(JSON.stringify(s))}">${escH(s[0])}：${escH(s[1])}</button>`).join(' ') : ''}</div>`;
 }
 $('#btnReuseAddRow').onclick = async () => { reuseRows.push({ key: '自定义', old: '', new: '', files: [], on: true }); drawReuseTable(await fillValues()); };
 $('#btnReuseApply').onclick = () => run('#btnReuseApply', async () => {
@@ -506,29 +848,38 @@ $('#btnReuseApply').onclick = () => run('#btnReuseApply', async () => {
 // 投标承诺书
 let cb = { src: null, dest: null };
 async function loadCommit(picked) {
+  if (!P) return;
+  const seq = _projSeq, pid = P.id;
   collectFieldForms();
   if ((!P.commitBook || !P.commitBook.length || P.commitBook[0].ver !== 2) && (P.tenderFiles.length || P.clarFiles.length)) {
     // 旧版本解析的项目没有承诺书数据（或是旧规则读的）：自动重新读取招标文件
     $('#cbTable tbody').innerHTML = '<tr><td colspan="4" class="progress">正在从招标文件读取投标承诺书数据…</td></tr>';
     try {
       const r = await api.call('req:extract', { tenderFiles: P.tenderFiles, clarFiles: P.clarFiles });
+      if (isStaleProj(seq, pid)) return;
       P.commitBook = r.commitBook; P.extras = r.extras; P.sourceFiles = r.sourceFiles; if (!P.naming) P.naming = r.naming; if (!P.bxMatch) P.bxMatch = r.bxMatch;
       for (const [k, v] of Object.entries(r.fields)) if (!P.fields[k]) { P.fields[k] = v.iso || v.value; P.fieldsMeta[k] = v; }
-      await saveProject(true); renderReq();
-    } catch (e) { toast('读取失败：' + e.message, 5000); }
+      await saveProject(true);
+      if (isStaleProj(seq, P && P.id)) return;
+      renderReq();
+    } catch (e) { if (!isStaleProj(seq, pid)) toast('读取失败：' + e.message, 5000); }
   }
   const pm = P.bid && P.bid.项目经理;
   const ext = (P.commitBook || []).map(r => ({ ...r }));
   for (const r of ext) if (r.no === 2 && P.fields['工期']) { const d = daysOf(P.fields['工期']); if (d) r.nums = { days: d }; }
   const root = P.lastReuseRoot || P.folder;
-  cb.src = picked || (root ? await api.call('commit:detect', { folder: root }) : null);
-  cb.dest = cb.src ? (root && !cb.src.startsWith(root) ? joinP(joinP(root, '投标文件'), base(cb.src)) : cb.src) : null;
+  const detectedSrc = picked || (root ? await api.call('commit:detect', { folder: root }) : null);
+  if (isStaleProj(seq, P && P.id)) return;
+  cb.src = detectedSrc;
+  cb.dest = cb.src ? (root && !cb.src.startsWith(root) ? joinP(joinP(root, S.settings.filledSub || '04 商务标'), base(cb.src)) : cb.src) : null;
   $('#cbFile').textContent = cb.src || '（没找到投标承诺书：把文件拖到这个框里，或点「选择文件」，单独的投标承诺书.doc 或含承诺书表格的商务标.docx 都可以）';
   $('#cbDest').textContent = cb.dest || '';
   $('#cbPm').value = pm || '';
   cb.ext = ext;
   if (!cb.src) { cb.rows = []; $('#cbTable tbody').innerHTML = '<tr><td colspan="4" class="tip">先选择或拖入投标承诺书文件</td></tr>'; return; }
-  cb.rows = await api.call('commit:preview', { src: cb.src, rows: ext, manager: pm || '' });
+  const pvRows = await api.call('commit:preview', { src: cb.src, rows: ext, manager: pm || '' });
+  if (isStaleProj(seq, P && P.id)) return;
+  cb.rows = pvRows;
   for (const r of cb.rows) { const e = (P.cbEdits || {})[r.no]; if (e !== undefined) { r.value = e; r.changed = e.replace(/\s/g, '') !== String(r.orig).replace(/\s/g, ''); r.edited = true; } }
   drawCommit();
 }
@@ -559,12 +910,24 @@ $('#cbPm').oninput = async () => {
 $('#btnCbPick').onclick = async () => { const f = await api.call('dialog:files', { filters: [{ name: 'Word', extensions: ['doc', 'docx'] }] }); if (f.length) loadCommit(f[0]); };
 $('#btnCbFill').onclick = () => run('#btnCbFill', async () => {
   if (!cb.src) return toast('先选择投标承诺书文件');
+  const seq = _projSeq, pid = P && P.id;
   const rows = cb.rows.filter(r => r.changed && String(r.value || '').trim()).map(r => ({ no: r.no, label: r.label, value: r.value }));
   if (!rows.length) return toast('没有需要修改的格子（都和原文件一样）');
   const out = await api.call('commit:fill', { src: cb.src, dest: cb.dest, rows });
+  if (isStaleProj(seq, pid)) return;
   await saveProject(true);
-  $('#cbResult').innerHTML = (out.note ? `<div class="warn">${uiIcon('warning')}${escH(out.note)}</div>` : '') + (out.filled ? `<div class="ok">${uiIcon('check')}改了 ${out.filled} 格（其他格子保持原样）：${escH(out.dest)} <a class="link" id="openCb">打开</a></div>` : '');
-  if ($('#openCb')) $('#openCb').onclick = () => api.call('shell:open', out.dest);
+  const outFile = out.file || out.dest;
+  let html = '';
+  if (out.fallbackOnlyCommit) {
+    html += `<div class="warn">${uiIcon('warning')}<b>已保留原 .doc 文件未覆盖：</b>${escH(out.warn || '本机未检测到 Word/WPS 或转换失败，软件已另行生成仅含投标承诺书的新文件，请合并或手动替换：')}<br><span class="mono">${escH(outFile)}</span> ${fileActionsHtml(outFile)}</div>`;
+  } else if (out.note) {
+    html += `<div class="warn">${uiIcon('warning')}${escH(out.note)}</div>`;
+  }
+  if (out.filled && !out.fallbackOnlyCommit) {
+    html += `<div class="ok">${uiIcon('check')}改了 ${out.filled} 格（其他格子保持原样）：${escH(outFile)} ${fileActionsHtml(outFile)}</div>`;
+  }
+  $('#cbResult').innerHTML = html;
+  wireFileActions($('#cbResult'));
 });
 
 // 等级要求
@@ -598,9 +961,9 @@ async function loadDengji(folder, pickedFile) {
   if (saved) src = saved.src;
   dengji = { src, dest: null, docs: saved && saved.docs && saved.docs.length ? saved.docs.map(d => ({ ...d })) : docs.map(f => ({ rel: base(f), dest: f, on: /承诺/.test(base(f)) })).sort((a, b) => (b.on - a.on) || djPrio(a.rel) - djPrio(b.rel)), pages: [], texts: [] };
   if (src) {
-    // 生成位置：项目文件夹里的同名文件；选的是外部文件且有项目文件夹时，放到项目的 资格标文件/ 下
+    // 生成位置：项目文件夹里的同名文件；选的是外部文件且有项目文件夹时，放到项目的整合资料目录下
     const outRoot = folder || P.folder;
-    dengji.dest = outRoot && !src.startsWith(outRoot) ? joinP(joinP(outRoot, '资格标文件'), base(src)) : src;
+    dengji.dest = outRoot && !src.startsWith(outRoot) ? joinP(joinP(outRoot, S.settings.composeSub || '03 资格证明'), base(src)) : src;
     $('#dengjiFile').textContent = src;
     try {
       const r = await api.call('docx:images', src);
@@ -656,19 +1019,134 @@ $('#btnDengji').onclick = () => run('#btnDengji', async () => {
   $('#openDj').onclick = () => api.call('shell:open', out.dest);
 });
 
-// ---- ⑤ 资料整合 ----
+// ---- ④-B 政采与技术标辅助 ----
+const SME_INDUSTRIES = [
+  '建筑业', '工业', '农、林、牧、渔业', '批发业', '零售业', '交通运输业', '仓储业', '邮政业',
+  '住宿业', '餐饮业', '信息传输业', '软件和信息技术服务业', '房地产开发经营', '物业管理',
+  '租赁和商务服务业', '其他未列明行业',
+];
+function readSmeParams() {
+  const numOrUndef = sel => { const v = $(sel) ? $(sel).value.trim() : ''; return v === '' ? undefined : Number(v); };
+  return {
+    industry: $('#smeIndustry').value,
+    kind: $('#smeKind').value,
+    employees: numOrUndef('#smeEmployees'),
+    revenueWan: numOrUndef('#smeRevenue'),
+    assetsWan: numOrUndef('#smeAssets'),
+    controlledByLarge: $('#smeControlled').checked,
+  };
+}
+function renderGovTechStep() {
+  if (!P) return;
+  if (!$('#smeIndustry').options.length) {
+    $('#smeIndustry').innerHTML = SME_INDUSTRIES.map(x => `<option value="${escH(x)}">${escH(x)}</option>`).join('');
+  }
+  let savedDefaults = {};
+  try { savedDefaults = JSON.parse(localStorage.getItem('bw_sme_defaults') || '{}'); } catch {}
+  const sme = (P.sme && Object.keys(P.sme).length) ? P.sme : savedDefaults;
+  $('#smeIndustry').value = SME_INDUSTRIES.includes(sme.industry) ? sme.industry : '建筑业';
+  $('#smeKind').value = ['工程', '服务', '货物'].includes(sme.kind) ? sme.kind : ($('#smeIndustry').value === '建筑业' ? '工程' : '服务');
+  $('#smeEmployees').value = sme.employees ?? '';
+  $('#smeRevenue').value = sme.revenueWan ?? '';
+  $('#smeAssets').value = sme.assetsWan ?? '';
+  $('#smeControlled').checked = !!sme.controlledByLarge;
+}
+function saveSmeParamsToState() {
+  const params = readSmeParams();
+  if (P) P.sme = params;
+  try { localStorage.setItem('bw_sme_defaults', JSON.stringify(params)); } catch {}
+  return params;
+}
+$('#btnSmeEval').onclick = () => run('#btnSmeEval', async () => {
+  const seq = _projSeq, pid = P && P.id;
+  const params = saveSmeParamsToState();
+  const r = await api.call('gov:smeEval', params);
+  if (isStaleProj(seq, pid)) return;
+  const cls = r.eligible ? 'ok' : (r.tier === '未知' ? 'warn' : 'err');
+  $('#smeOut').innerHTML = `<div class="${cls}"><b>划型结果：${escH(r.tier)}${r.eligible ? '（符合中小企业声明资格）' : '（不符合声明条件）'}</b><br>${escH(r.summary || '')}<br><small>${escH(r.reason || '')}</small></div>`;
+});
+$('#btnSmeDocx').onclick = () => run('#btnSmeDocx', async () => {
+  await ensureProjectSaved();
+  const seq = _projSeq, pid = P.id;
+  const params = saveSmeParamsToState();
+  let outPath = P.folder ? joinP(joinP(P.folder, S.settings.filledSub || '04 商务标'), '中小企业声明函.docx')
+    : await api.call('dialog:save', { defaultPath: (P.name || '项目') + '-中小企业声明函.docx', filters: [{ name: 'Word', extensions: ['docx'] }] });
+  if (!outPath || isStaleProj(seq, pid)) return;
+  const r = await api.call('gov:smeDocx', { params, company: S.company, project: P, projectId: P.id, outPath });
+  if (isStaleProj(seq, pid)) return;
+  const file = r.path || r.outPath || outPath;
+  $('#smeOut').innerHTML = `<div class="ok">${uiIcon('check')}已生成《中小企业声明函》：<span class="mono">${escH(file)}</span> ${fileActionsHtml(file)}</div>`;
+  wireFileActions($('#smeOut'));
+});
+$('#btnDevTable').onclick = () => run('#btnDevTable', async () => {
+  await ensureProjectSaved();
+  const seq = _projSeq, pid = P.id;
+  let outPath = P.folder ? joinP(joinP(P.folder, S.settings.filledSub || '04 商务标'), (P.name || '项目') + '-点对点响应偏离表.docx')
+    : await api.call('dialog:save', { defaultPath: (P.name || '项目') + '-点对点响应偏离表.docx', filters: [{ name: 'Word', extensions: ['docx'] }] });
+  if (!outPath || isStaleProj(seq, pid)) return;
+  const r = await api.call('gov:deviationTable', { projectId: P.id, outPath });
+  if (isStaleProj(seq, pid)) return;
+  const file = r.path || r.outPath || outPath;
+  const cnt = r.count ?? r.totalClauses ?? 0;
+  const star = r.starCount ?? r.substantialCount ?? 0;
+  $('#devOut').innerHTML = `<div class="ok">${uiIcon('check')}已导出《点对点响应偏离表》（共 ${cnt} 条条款，含 ${star} 条 ★/▲ 实质性条款）：<span class="mono">${escH(file)}</span> ${fileActionsHtml(file)}</div>`;
+  wireFileActions($('#devOut'));
+});
+function renderTechMatrixTable(r) {
+  const items = r.items || [];
+  if (!items.length) {
+    $('#techMatrixOut').innerHTML = '<div class="warn">暂未在招标文件中解析到评分项，请先在「招标文件解析」解析招标文件后再试。</div>';
+    return;
+  }
+  const matched = items.filter(i => i.coverage === 'matched' || (i.matchedSnippets && i.matchedSnippets.length)).length;
+  const missing = items.length - matched;
+  const scoreSum = items.reduce((s, i) => s + (Number.isFinite(i.score) ? i.score : 0), 0);
+  const badge = cov => cov === 'matched' ? '<span class="badge grn">已匹配</span>' : cov === 'partial' ? '<span class="badge org">部分匹配</span>' : '<span class="badge red">待补充</span>';
+  $('#techMatrixOut').innerHTML = `<div class="ok" style="margin-bottom:8px">识别评分项 ${items.length} 项（合计 ${Math.round(scoreSum * 100) / 100} 分）· 已匹配素材 ${matched} 项 · 待补充 ${missing} 项</div>
+    <div class="table-scroll"><table class="grid"><thead><tr><th>章节</th><th>分值</th><th>评审标准</th><th>匹配技术方案片段</th><th>状态</th></tr></thead><tbody>${items.map(it =>
+      `<tr><td><b>${escH(it.chapter || it.title)}</b></td><td>${it.score !== null && it.score !== undefined ? escH(it.score) + '分' : '—'}</td><td>${escH(it.criteria || '')}</td><td>${(it.matchedSnippets || []).length ? it.matchedSnippets.map(m => `<span class="badge blue">${escH(m.title)}</span>`).join(' ') : '<span class="tip">无匹配片段</span>'}</td><td>${badge(it.coverage)}</td></tr>`
+    ).join('')}</tbody></table></div>`;
+}
+$('#btnTechPreview').onclick = () => run('#btnTechPreview', async () => {
+  await ensureProjectSaved();
+  const seq = _projSeq, pid = P.id;
+  const r = await api.call('tech:outlineMatrix', { projectId: P.id });
+  if (isStaleProj(seq, pid)) return;
+  renderTechMatrixTable(r);
+});
+$('#btnTechDocx').onclick = () => run('#btnTechDocx', async () => {
+  await ensureProjectSaved();
+  const seq = _projSeq, pid = P.id;
+  let outPath = P.folder ? joinP(joinP(P.folder, '05 技术标'), (P.name || '项目') + '-技术标大纲与评分矩阵.docx')
+    : await api.call('dialog:save', { defaultPath: (P.name || '项目') + '-技术标大纲与评分矩阵.docx', filters: [{ name: 'Word', extensions: ['docx'] }] });
+  if (!outPath || isStaleProj(seq, pid)) return;
+  const r = await api.call('tech:outlineMatrix', { projectId: P.id, outPath });
+  if (isStaleProj(seq, pid)) return;
+  renderTechMatrixTable(r);
+  const file = r.path || outPath;
+  $('#techMatrixOut').insertAdjacentHTML('afterbegin', `<div class="ok">${uiIcon('check')}已导出《技术标大纲与评分矩阵》：<span class="mono">${escH(file)}</span> ${fileActionsHtml(file)}</div>`);
+  wireFileActions($('#techMatrixOut'));
+});
+$('#btnGoSnippets').onclick = () => { go('templates'); switchTplTab('snippets'); };
+
+// ---- ⑤ 资料整合排版 ----
 function reqTextForMatch() {
   const s = P.sections || {};
-  return [...(s['资格要求'] || []), ...(s['评分办法'] || []), ...(s['业绩/人员/证书要求'] || []), ...(s['投标文件组成'] || []), ...(s['★实质性/否决条款'] || [])].join('\n');
+  return [...(s['资格要求'] || []), ...(s['评分办法'] || []), ...(s['评审标准（招标文件数据）'] || []), ...(s['业绩/人员/证书要求'] || []), ...(s['投标文件组成'] || []), ...(s['★实质性/否决条款'] || [])].join('\n');
 }
 async function renderComposeStep(forceMatch) {
-  library = await api.call('lib:scanAll');
+  if (!P) return;
+  const seq = _projSeq, pid = P.id;
+  const scanned = await api.call('lib:scanAll', { project: P });
+  if (isStaleProj(seq, pid)) return;
+  library = scanned;
   renderPersReq();
   if (!library.length) { $('#composeList').innerHTML = '<p class="tip">资料库还是空的：去「资料库」放入营业执照、资质、业绩、人员证书等资料。</p>'; return; }
   let order = P.composeOrder;
   const known = new Set((order || []).map(o => o.id));
   if (!order || forceMatch) {
     const m = await api.call('lib:match', { items: library, reqText: reqTextForMatch() });
+    if (isStaleProj(seq, pid)) return;
     const mm = Object.fromEntries(m.map(x => [x.id, x]));
     order = library.map(it => ({ id: it.id, title: it.name, selected: it.virtual ? false : mm[it.id].selected, reasons: it.virtual ? [] : mm[it.id].reasons }));
   } else {
@@ -734,7 +1212,41 @@ async function fileToImages(path, onProgress, maxPages) {
 }
 const canvasBytes = (c, type, q) => new Promise(res => c.toBlob(async b => res(new Uint8Array(await b.arrayBuffer())), type, q));
 
+async function collectComposeImages(chosen, byId, onProgress) {
+  const imgs = [];
+  for (const o of chosen) {
+    const it = byId[o.id];
+    const wordFiles = [];
+    for (const f of it.files) {
+      if (/\.(docx?|wps)$/i.test(f)) wordFiles.push(f);
+      else {
+        onProgress && onProgress(`正在处理：${o.title}（${base(f)}）`);
+        imgs.push(...await fileToImages(f, m => onProgress && onProgress(`正在转换：${m}`)));
+      }
+    }
+    if (wordFiles.length) {
+      onProgress && onProgress(`正在把 Word 资料转为 PDF 页面：${o.title}`);
+      const conv = await api.call('doc:toPdf', { files: wordFiles });
+      for (const cr of conv.results || []) {
+        if (cr.error || !cr.pdf) throw new Error(`${base(cr.src)} 转换失败：${cr.error || '未知错误'}`);
+        imgs.push(...await fileToImages(cr.pdf, m => onProgress && onProgress(`正在渲染：${m}`)));
+      }
+    }
+  }
+  return imgs;
+}
+async function generateComposePdf(chosen, byId, title, maxSizeMB) {
+  const dest = P.folder ? joinP(joinP(P.folder, S.settings.composeSub || '03 资格证明'), title + '.pdf')
+    : await api.call('dialog:save', { defaultPath: title + '.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  if (!dest) return null;
+  const imgs = await collectComposeImages(chosen, byId, m => { $('#composeResult').innerHTML = `<p class="progress">${escH(m)}</p>`; });
+  if (!imgs.length) throw new Error('所选资料没有可生成 PDF 的页面');
+  $('#composeResult').innerHTML = `<p class="progress">正在生成压线 PDF${maxSizeMB ? `（目标 ≤ ${maxSizeMB}MB）` : ''}…</p>`;
+  return await api.call('pdf:fromImagesInfo', imgs, dest, maxSizeMB > 0 ? { maxSizeMB } : {});
+}
 $('#btnCompose').onclick = () => run('#btnCompose', async () => {
+  if (!P) return;
+  const seq = _projSeq, pid = P.id;
   const byId = Object.fromEntries(library.map(i => [i.id, i]));
   const chosen = (P.composeOrder || []).filter(o => o.selected && byId[o.id]);
   if (!chosen.length) return toast('请勾选要放进去的资料');
@@ -752,16 +1264,41 @@ $('#btnCompose').onclick = () => run('#btnCompose', async () => {
     }
     sections.push(sec);
   }
+  if (isStaleProj(seq, pid)) return;
   const title = $('#composeTitle').value.trim() || '资格证明文件';
   let dest;
-  if (P.folder) dest = joinP(joinP(P.folder, S.settings.composeSub), title + '.docx');
+  if (P.folder) dest = joinP(joinP(P.folder, S.settings.composeSub || '03 资格证明'), title + '.docx');
   else dest = await api.call('dialog:save', { defaultPath: title + '.docx', filters: [{ name: 'Word', extensions: ['docx'] }] });
-  if (!dest) { $('#composeResult').innerHTML = ''; return; }
+  if (!dest || isStaleProj(seq, pid)) { if ($('#composeResult')) $('#composeResult').innerHTML = ''; return; }
   $('#composeResult').innerHTML = '<p class="progress">正在生成 Word…</p>';
   const r = await api.call('compose:build', { dest, docTitle: title, projectName: P.fields['项目名称'] || '', sections, withToc: $('#composeToc').checked });
+  if (isStaleProj(seq, pid)) return;
+  let pdfRes = null;
+  if ($('#composeAlsoPdf') && $('#composeAlsoPdf').checked) {
+    const maxMb = Number($('#composePdfMaxMb').value) || 0;
+    pdfRes = await generateComposePdf(chosen, byId, title, maxMb);
+    if (isStaleProj(seq, pid)) return;
+  }
   await saveProject(true);
-  $('#composeResult').innerHTML = `<div class="ok">${uiIcon('check')}已生成：${escH(r.dest)}（${r.sections} 项资料） <a class="link" id="openCompose">打开</a><br>打开时如果提示「是否更新域」，选「是」即可生成目录页码。${r.wordParts ? '<br>其中 Word 资料是整份嵌入的：用 Microsoft Word 打开最稳；WPS 若显示不全，把该资料另存为 PDF 再放进资料库。' : ''}</div>`;
-  $('#openCompose').onclick = () => api.call('shell:open', r.dest);
+  if (isStaleProj(seq, pid)) return;
+  const pdfPath = pdfRes && (pdfRes.path || pdfRes.dest);
+  $('#composeResult').innerHTML = `<div class="ok">${uiIcon('check')}已生成 Word：${escH(r.dest)}（${r.sections} 项资料） ${fileActionsHtml(r.dest)}<br>打开时如果提示「是否更新域」，选「是」即可生成目录页码。${r.wordParts ? '<br>其中 Word 资料是整份嵌入的：用 Microsoft Word 打开最稳；WPS 若显示不全，把该资料另存为 PDF 再放进资料库。' : ''}</div>`
+    + (pdfRes ? `<div class="ok">${uiIcon('check')}已同步生成 PDF：${escH(pdfPath)}（${pdfRes.pages}页${pdfRes.sizeBytes ? '，' + fmtBytes(pdfRes.sizeBytes) : ''}${pdfRes.compressed ? '，已按体积上限压缩' : ''}） ${fileActionsHtml(pdfPath)}</div>` : '');
+  wireFileActions($('#composeResult'));
+});
+$('#btnComposePdf').onclick = () => run('#btnComposePdf', async () => {
+  if (!P) return;
+  const seq = _projSeq, pid = P.id;
+  const byId = Object.fromEntries(library.map(i => [i.id, i]));
+  const chosen = (P.composeOrder || []).filter(o => o.selected && byId[o.id]);
+  if (!chosen.length) return toast('请勾选要放进去的资料');
+  const title = $('#composeTitle').value.trim() || '资格证明文件';
+  const maxMb = Number($('#composePdfMaxMb').value) || 0;
+  const pr = await generateComposePdf(chosen, byId, title, maxMb);
+  if (!pr || isStaleProj(seq, pid)) return;
+  const pdfPath = pr.path || pr.dest;
+  $('#composeResult').innerHTML = `<div class="ok">${uiIcon('check')}已生成压线 PDF：${escH(pdfPath)}（${pr.pages}页${pr.sizeBytes ? '，' + fmtBytes(pr.sizeBytes) : ''}${pr.compressed ? '，已按体积上限压缩' : ''}） ${fileActionsHtml(pdfPath)}</div>`;
+  wireFileActions($('#composeResult'));
 });
 
 // ---- ⑥ 新点投标文件 ----
@@ -780,27 +1317,78 @@ const NODE_RULES = [
   [/财务/, { cats: ['财务报表'] }],
   [/社保|纳税/, { cats: ['纳税与社保'] }],
 ];
-function autoPick(nodeName) {
-  const rule = NODE_RULES.find(([re]) => re.test(nodeName));
-  if (!rule) return [];
-  const { cats = [], keys = [] } = rule[1];
-  return library.filter(it => {
-    const inCat = cats.some(c => it.category.includes(c));
-    const hay = it.name + ' ' + (it.tags || '');
-    const keyHit = keys.some(k => hay.includes(k));
-    if (cats.length && keys.length) return inCat && keyHit;
-    if (cats.length) return inCat;
-    return keyHit;
-  }).map(it => it.id);
+function matchPersMonthlyForJxNode(nodeName, allLib) {
+  const picked = new Set();
+  const pr = P && P.persReq;
+  if (!pr) return picked;
+  const nm = String(nodeName || '');
+  const roles = (pr.roles || []).filter(r => r.on !== false && r.personId);
+  const roleMatches = role => {
+    if (/技术负责人|总工/.test(nm)) return /技术负责人/.test(role);
+    if (/项目负责人|项目经理|建造师/.test(nm)) return /项目经理|项目负责人/.test(role);
+    if (/现场管理人员|施工员|质量员|安全员|资料员|材料员|五大员|八大员/.test(nm)) return /施工员|质量员|安全员|资料员|材料员|造价员|测量员|试验员/.test(role);
+    if (/人员|拟派/.test(nm)) return true;
+    return nm.includes(role);
+  };
+  for (const r of roles) {
+    if (!roleMatches(r.role)) continue;
+    const certs = allLib.filter(it => it.virtual && it.personId === r.personId && (!r.needs || !r.needs.length || r.needs.includes(it.type)));
+    const nonMonthly = certs.filter(c => !['社保', '公积金'].includes(c.type));
+    const seenTypes = new Set();
+    for (const c of nonMonthly) {
+      if (!seenTypes.has(c.type)) { seenTypes.add(c.type); picked.add(c.id); }
+    }
+    for (const mt of ['社保', '公积金']) {
+      if (r.needs && r.needs.length && !r.needs.includes(mt)) continue;
+      const mCerts = certs.filter(c => c.type === mt).sort((a, b) => String(b.month || '').localeCompare(String(a.month || '')));
+      for (const c of mCerts.slice(0, Math.max(1, +r.months || 1))) picked.add(c.id);
+    }
+  }
+  const comp = (pr.company || []).filter(c => c.on !== false && c.monthlyId);
+  if (/信用|失信|纳税|社保|公积金|财务/.test(nm)) {
+    for (const c of comp) {
+      const mItem = allLib.find(it => it.id === 'monthly:' + c.monthlyId);
+      if (mItem && (nm.includes(c.key) || (/信用/.test(nm) && /信用|失信|违法|裁判|行贿|政府采购/.test(c.key)) || (/社保|纳税/.test(nm) && /社保|纳税|公积金/.test(c.key)))) {
+        picked.add(mItem.id);
+      }
+    }
+  }
+  return picked;
 }
-async function renderJxStep() {
-  if (!P.jx) return;
-  library = await api.call('lib:scan');
-  const pk = P.jx.packages.map(p => `${p.kind}：${p.meta.标段编号}（${p.meta.生成时间}）`).join('；');
+function autoPick(nodeName, allLib) {
+  const list = allLib || [];
+  const picked = matchPersMonthlyForJxNode(nodeName, list);
+  const rule = NODE_RULES.find(([re]) => re.test(nodeName));
+  if (rule) {
+    const { cats = [], keys = [] } = rule[1];
+    for (const it of list) {
+      if (it.virtual && it.personId && P && P.persReq && (P.persReq.roles || []).some(r => r.personId)) continue;
+      const inCat = cats.some(c => (it.category || '').includes(c));
+      const hay = it.name + ' ' + (it.tags || '');
+      const keyHit = keys.some(k => hay.includes(k));
+      if ((cats.length && keys.length && inCat && keyHit) || (cats.length && !keys.length && inCat) || (!cats.length && keyHit)) {
+        picked.add(it.id);
+      }
+    }
+  }
+  return [...picked];
+}
+async function renderJxStep(forceResync = false) {
+  if (!P || !P.jx) return;
+  const seq = _projSeq, pid = P.id;
+  const allLib = await api.call('lib:scanAll', { project: P });
+  if (isStaleProj(seq, pid)) return;
+  const pk = (P.jx.packages || []).map(p => `${p.kind}：${p.meta.标段编号}（${p.meta.生成时间}）`).join('；');
   $('#jxInfo').textContent = pk;
-  if (!P.jxPicks) { P.jxPicks = {}; for (const n of P.jx.catalog.filter(n => n.kind === 'scan')) P.jxPicks[n.no] = autoPick(n.name); }
+  if (!P.jxPicks || forceResync) {
+    P.jxPicks = {};
+    for (const n of P.jx.catalog.filter(n => n.kind === 'scan')) P.jxPicks[n.no] = autoPick(n.name, allLib);
+  }
+  const listPdfs = P.jx.listPdfs || [];
+  $('#jxListPdfs').innerHTML = listPdfs.length ? `<div class="warn" style="margin-bottom:10px"><b>工程量清单（${listPdfs.length}份）：</b>${fileListHtml(listPdfs)}</div>` : '';
+  wireFileActions($('#jxListPdfs'));
   const kindTxt = { template: '<span class="badge blue">模板·自动填</span>', scan: '<span class="badge org">扫描件</span>', tool: '<span class="badge">工具内生成</span>' };
-  const cats = [...new Set(library.map(i => i.category))];
+  const cats = [...new Set(allLib.map(i => i.category))];
   const rows = P.jx.catalog.map(n => {
     if (n.kind === 'group') return `<tr class="jx-group"><td>${escH(n.no)}</td><td colspan="3">${escH(n.name)}</td></tr>`;
     let src = '';
@@ -808,8 +1396,8 @@ async function renderJxStep() {
     else if (n.kind === 'tool') src = '<span class="tip">在新点投标工具 / 计价软件中生成</span>';
     else {
       const sel = new Set(P.jxPicks[n.no] || []);
-      const names = library.filter(i => sel.has(i.id)).map(i => escH(i.name) + (i.status === 'expired' ? '<span class="red">（已过期）</span>' : ''));
-      src = `<details class="jx-pick"><summary>${sel.size ? '已选 ' + sel.size + ' 份：' + names.join('、') : '<span class="red">未选资料（点开选择）</span>'}</summary><div class="opts">${cats.map(c => `<div class="cat">${escH(c)}</div>` + library.filter(i => i.category === c).map(i => `<label><input type="checkbox" data-jxpick="${escH(n.no)}" value="${escH(i.id)}" ${sel.has(i.id) ? 'checked' : ''}>${escH(i.name)}</label>`).join('')).join('') || '资料库是空的'}</div></details>`;
+      const names = allLib.filter(i => sel.has(i.id)).map(i => escH(i.name) + (i.status === 'expired' ? '<span class="red">（已过期）</span>' : ''));
+      src = `<details class="jx-pick"><summary>${sel.size ? '已选 ' + sel.size + ' 份：' + names.join('、') : '<span class="red">未选资料（点开选择）</span>'}</summary><div class="opts">${cats.map(c => `<div class="cat">${escH(c)}</div>` + allLib.filter(i => i.category === c).map(i => `<label><input type="checkbox" data-jxpick="${escH(n.no)}" value="${escH(i.id)}" ${sel.has(i.id) ? 'checked' : ''}>${escH(i.name)}</label>`).join('')).join('') || '资料库是空的'}</div></details>`;
     }
     return `<tr><td>${escH(n.no)}</td><td>${escH(n.name)}</td><td>${kindTxt[n.kind] || ''}</td><td>${src}</td></tr>`;
   });
@@ -820,48 +1408,71 @@ async function renderJxStep() {
     c.checked ? set.add(c.value) : set.delete(c.value); P.jxPicks[no] = [...set];
   });
   $$('.jx-pick').forEach(d => d.ontoggle = () => { if (!d.open) renderJxStep(); });
-  $('#jxDest').textContent = P.folder ? joinP(P.folder, S.settings.jxSub || '09 新点投标文件') : '（请先在第③步生成项目文件夹；否则会让你选择输出位置）';
+  $('#jxDest').textContent = P.folder ? joinP(P.folder, S.settings.jxSub || '09 新点投标文件') : '（请先在「生成文件夹」生成项目文件夹；否则会让你选择输出位置）';
 }
+$('#btnJxSync').onclick = () => run('#btnJxSync', async () => { await renderJxStep(true); toast('已按人员与月更要求同步扫描件匹配'); });
 $('#btnJxBuild').onclick = () => run('#btnJxBuild', async () => {
+  if (!P || !P.jx) return;
+  const seq = _projSeq, pid = P.id;
   const outDir = P.folder ? joinP(P.folder, S.settings.jxSub || '09 新点投标文件') : await api.call('dialog:dir');
-  if (!outDir) return;
+  if (!outDir || isStaleProj(seq, pid)) return;
+  const allLib = await api.call('lib:scanAll', { project: P });
+  if (isStaleProj(seq, pid)) return;
   const values = await fillValues();
+  if (isStaleProj(seq, pid)) return;
   $('#jxResult').innerHTML = '<p class="progress">正在生成模板类文件…（首次调用 Word/WPS 可能要几十秒）</p>';
   const r = await api.call('jx:build', { project: P, values, outDir, exportPdf: $('#jxPdf').checked, useLibraryTemplates: $('#jxUseLib').checked });
+  if (isStaleProj(seq, pid)) return;
   const scanRes = [];
-  const byId = Object.fromEntries(library.map(i => [i.id, i]));
+  const byId = Object.fromEntries(allLib.map(i => [i.id, i]));
+  const maxSizeMB = Number($('#jxPdfMaxMb').value) || 0;
   for (const n of P.jx.catalog.filter(n => n.kind === 'scan')) {
-    const ids = (P.jxPicks[n.no] || []).filter(id => byId[id]);
+    const ids = (((P.jxPicks || {})[n.no]) || []).filter(id => byId[id]);
     if (!ids.length) { scanRes.push({ title: `${n.no} ${n.name}`, empty: true }); continue; }
-    const imgs = []; const skipped = [];
+    const imgs = []; const skipped = []; const wordFiles = [];
     for (const id of ids) for (const f of byId[id].files) {
-      if (/\.docx$/i.test(f)) { skipped.push(base(f)); continue; }
-      $('#jxResult').innerHTML = `<p class="progress">正在生成扫描件：${escH(n.no + ' ' + n.name)} — ${escH(base(f))}</p>`;
-      imgs.push(...await fileToImages(f));
+      if (/\.(docx?|wps)$/i.test(f)) wordFiles.push(f);
+      else {
+        $('#jxResult').innerHTML = `<p class="progress">正在生成扫描件：${escH(n.no + ' ' + n.name)} — ${escH(base(f))}</p>`;
+        imgs.push(...await fileToImages(f));
+      }
     }
-    if (!imgs.length) { scanRes.push({ title: `${n.no} ${n.name}`, error: 'Word 资料不能放进扫描件PDF：' + skipped.join('、') }); continue; }
+    if (wordFiles.length) {
+      $('#jxResult').innerHTML = `<p class="progress">正在转换 Word 资料为扫描件页：${escH(n.no + ' ' + n.name)}…</p>`;
+      const conv = await api.call('doc:toPdf', { files: wordFiles });
+      for (const cr of conv.results || []) {
+        if (cr.error || !cr.pdf) skipped.push(`${base(cr.src)}（${cr.error || '转换失败'}）`);
+        else imgs.push(...await fileToImages(cr.pdf));
+      }
+    }
+    if (isStaleProj(seq, pid)) return;
+    if (!imgs.length) { scanRes.push({ title: `${n.no} ${n.name}`, error: '没有可生成 PDF 的文件' + (skipped.length ? '：' + skipped.join('、') : '') }); continue; }
     const name = `${n.no} ${n.name}`.replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').slice(0, 80);
-    const pr = await api.call('pdf:fromImages', { dest: joinP(outDir, name + '.pdf'), images: imgs });
-    scanRes.push({ title: `${n.no} ${n.name}`, dest: pr.dest, pages: pr.pages, skipped });
+    const outPdf = joinP(outDir, name + '.pdf');
+    const pr = await api.call('pdf:fromImagesInfo', imgs, outPdf, maxSizeMB > 0 ? { maxSizeMB } : {});
+    if (isStaleProj(seq, pid)) return;
+    scanRes.push({ title: `${n.no} ${n.name}`, dest: pr.path || outPdf, pages: pr.pages, sizeBytes: pr.sizeBytes, compressed: pr.compressed, skipped });
   }
   P.jxOut = outDir; await saveProject(true);
+  if (isStaleProj(seq, pid)) return;
   const line = x => x.error ? `<div class="err">${uiIcon('error')}${escH(x.title)}：${escH(x.error)}</div>`
     : x.empty ? `<div class="warn">${uiIcon('warning')}${escH(x.title)}：没选资料，未生成</div>`
-    : x.note ? `<div class="warn">${uiIcon('warning')}${escH(x.title)}：${escH(x.note)} <a class="link" data-openf="${escH(x.dest)}">打开</a></div>`
-    : `<div class="ok">${uiIcon('check')}${escH(x.title)}${x.pages ? `（${x.pages}页PDF）` : ''}${x.filled ? `：填了 ${Object.values(x.filled).reduce((a, b) => a + b, 0)} 处` : ''}${x.from && x.from.startsWith('模板库') ? ' · 用了' + escH(x.from) : ''}${x.pdf ? ' · 已导出PDF' : ''} <a class="link" data-openf="${escH(x.dest)}">打开</a></div>`;
+    : x.note ? `<div class="warn">${uiIcon('warning')}${escH(x.title)}：${escH(x.note)} ${fileActionsHtml(x.dest)}</div>`
+    : `<div class="ok">${uiIcon('check')}${escH(x.title)}${x.pages ? `（${x.pages}页PDF${x.sizeBytes ? ' · ' + fmtBytes(x.sizeBytes) : ''}${x.compressed ? ' · 已压线压缩' : ''}）` : ''}${x.filled ? `：填了 ${Object.values(x.filled).reduce((a, b) => a + b, 0)} 处` : ''}${x.from && x.from.startsWith('模板库') ? ' · 用了' + escH(x.from) : ''}${x.pdf ? ' · 已导出PDF' : ''} ${fileActionsHtml(x.dest)}</div>`;
   $('#jxResult').innerHTML = (r.officeError === 'NO_OFFICE' ? '<div class="warn">本机没检测到 Word / WPS：.doc 格式的模板无法自动填写，已原样放出。装了 Word 或 WPS 后再点一次即可自动填。</div>' : '')
     + r.results.map(line).join('') + scanRes.map(line).join('')
     + `<p class="tip">输出位置：${escH(outDir)}。请逐份检查后再在新点投标工具中导入、签章。</p>`;
-  $$('[data-openf]').forEach(a => a.onclick = () => api.call('shell:open', a.dataset.openf));
+  wireFileActions($('#jxResult'));
 });
 $('#btnJxOpen').onclick = () => (P.jxOut || P.folder) ? api.call('shell:open', P.jxOut || P.folder) : toast('还没生成');
 
 // ---------------- 标讯导入 ----------------
-let BXD = { items: [] }; const bxSel = new Set();
+let BXD = { items: [] }; const bxSel = new Set(); let bxShowAll = false;
 // 导入时间按本机时间显示（存的是 UTC，直接截字符串会差 8 小时）
 const localTime = iso => { const d = new Date(iso); if (!iso || isNaN(d)) return ''; const z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
 async function loadBx() {
   BXD = await api.call('bx:get');
+  bxShowAll = false;
   $('#bxInfo').textContent = BXD.items.length ? `当前标讯：${BXD.name || ''}（导入于 ${localTime(BXD.importedAt)}，共 ${BXD.items.length} 个项目，标红 ${BXD.items.filter(i => i.marked).length} 个）` : '还没导入标讯表';
   const sheets = [...new Set(BXD.items.map(i => i.sheet))];
   $('#bxSheet').innerHTML = '<option value="">全部表</option>' + sheets.map(x => `<option>${escH(x)}</option>`).join('');
@@ -872,7 +1483,14 @@ const bxName = it => { const md = it.date ? it.date.split('-').map(Number) : nul
 function drawBx() {
   const q = $('#bxSearch').value.trim(), sh = $('#bxSheet').value, sec = $('#bxSec').value, red = $('#bxOnlyRed').checked;
   const list = BXD.items.filter(i => (!red || i.marked) && (!sh || i.sheet === sh) && (!sec || i.section === sec) && (!q || (i.name + i.area + i.city + i.qual).includes(q)));
-  $('#bxTable tbody').innerHTML = list.slice(0, 400).map(i => `<tr class="${i.marked ? 'bx-red' : ''}"><td><input type="checkbox" data-bx="${escH(i.id)}" ${bxSel.has(i.id) ? 'checked' : ''}></td>
+  const shown = bxShowAll ? list : list.slice(0, 400);
+  $('#bxTruncWarn').innerHTML = list.length > 400
+    ? (!bxShowAll
+      ? `<div class="warn">${uiIcon('warning')}当前筛选结果共 <b>${list.length}</b> 条，为防表格卡顿仅显示前 400 条。<button type="button" class="sm" id="btnBxToggleAll">显示全部 ${list.length} 条</button></div>`
+      : `<div class="tip">正在显示全部 ${list.length} 条 <button type="button" class="sm" id="btnBxToggleAll">收起至前 400 条</button></div>`)
+    : '';
+  if ($('#btnBxToggleAll')) $('#btnBxToggleAll').onclick = () => { bxShowAll = !bxShowAll; drawBx(); };
+  $('#bxTable tbody').innerHTML = shown.map(i => `<tr class="${i.marked ? 'bx-red' : ''}"><td><input type="checkbox" data-bx="${escH(i.id)}" ${bxSel.has(i.id) ? 'checked' : ''}></td>
     <td>${escH(i.date.slice(5))} ${escH(i.time)}</td><td>${escH(i.area || i.city)}</td><td title="${escH(i.req)}">${escH(i.name)}${i.status ? ` <span class="badge">${escH(i.status)}</span>` : ''}</td>
     <td>${escH(i.amount)}</td><td>${escH(i.qual)}</td><td>${escH(i.deposit)}</td><td>${escH(i.defense)}</td><td title="${escH(i.req)}"><b>${escH(i.insurance)}</b></td><td class="mono">${escH(bxName(i))}</td>
     <td>${Object.entries(i.links).filter(([, u]) => u).map(([k, u]) => `<a class="src" data-url="${escH(u)}">${k}</a>`).join('')}</td></tr>`).join('') || '<tr><td colspan="11" class="tip">没有符合条件的项目' + (red ? '（表里没有标红的行？可以取消「只看标红的」）' : '') + '</td></tr>';
@@ -916,18 +1534,19 @@ async function loadLibrary() {
       ${it.status === 'expired' ? '<span class="badge red">已过期</span>' : it.status === 'soon' ? '<span class="badge org">将过期</span>' : it.status === 'ok' ? '<span class="badge grn">有效</span>' : ''}
       <label class="tip">有效期</label><input type="date" data-exp="${escH(it.id)}" value="${escH(it.expiry)}">
       <input placeholder="关键词(选填)" data-tags="${escH(it.id)}" value="${escH(it.tags)}">
-      <button class="sm" data-show="${escH(it.files[0])}">查看</button><button class="sm danger" data-libdel="${escH(it.id)}" data-libname="${escH(it.name)}">删除</button></div>`).join('') || '<p class="tip">（空）</p>'}</div>`;
+      ${it.files.length === 1 ? fileActionsHtml(it.files[0]) : ''}<button class="sm danger" data-libdel="${escH(it.id)}" data-libname="${escH(it.name)}">删除</button>
+      ${it.files.length > 1 ? `<div class="lib-item-files">${fileListHtml(it.files)}</div>` : ''}</div>`).join('') || '<p class="tip">（空）</p>'}</div>`;
   }).join('');
+  wireFileActions($('#libList'));
   $$('[data-exp]').forEach(i => i.onchange = async () => { await api.call('lib:meta', { id: i.dataset.exp, meta: { expiry: i.value } }); loadLibrary(); });
   $$('[data-tags]').forEach(i => i.onchange = () => api.call('lib:meta', { id: i.dataset.tags, meta: { tags: i.value } }));
-  $$('[data-show]').forEach(b => b.onclick = () => api.call('shell:open', b.dataset.show));
   $$('[data-libdel]').forEach(b => b.onclick = async () => {
     if (!confirm(`删除资料「${b.dataset.libname}」？\n\n会移到回收站，需要时可以从回收站还原。`)) return;
     try { await api.call('file:trash', { libIds: [b.dataset.libdel] }); toast('已删除（在回收站里）'); } catch (e) { toast('删除失败：' + e.message, 5000); }
     loadLibrary();
   });
   $$('[data-libcatall]').forEach(c => c.onchange = () => c.closest('.lib-cat').querySelectorAll('[data-libsel]').forEach(x => { x.checked = c.checked; }));
-  $$('.lib-cat').forEach(el => dropZone(el, async files => { await api.call('lib:import', { files, category: el.dataset.cat }); toast('已放入「' + el.dataset.cat + '」'); loadLibrary(); }));
+  $$('.lib-cat').forEach(el => dropZone(el, async files => { await api.call('lib:import', { files, category: el.dataset.cat }); toast('已放入「' + el.dataset.cat + '」'); loadLibrary(); }, { stopProp: true }));
 }
 $('#btnLibDelSel').onclick = async () => {
   const sel = $$('[data-libsel]').filter(c => c.checked);
@@ -962,17 +1581,21 @@ function drawPersons() {
   const rows = (p.certs || []).map(c => {
     const days = c.expiry ? Math.floor((new Date(c.expiry + 'T23:59:59') - Date.now()) / 86400000) : null;
     const st = days === null ? '' : days < 0 ? `<span class="badge red">已过期</span>` : days <= 90 ? `<span class="badge org">${days}天</span>` : '<span class="badge grn">有效</span>';
-    return `<tr><td>${escH(c.type)}${c.label ? `<br><small class="tip">${escH(c.label)}</small>` : ''}</td><td>${escH(c.no) || '—'}</td><td>${escH(c.month) || '—'}</td><td>${escH(c.expiry) || '—'} ${st}</td><td>${c.files.length}</td>
-      <td><button class="sm" data-cshow="${escH(c.files[0] || '')}">查看</button><button class="sm" data-cedit="${escH(c.id)}">编辑</button><button class="sm danger" data-cdel="${escH(c.id)}">删除</button></td></tr>`;
+    return `<tr><td>${escH(c.type)}${c.label ? `<br><small class="tip">${escH(c.label)}</small>` : ''}</td><td>${escH(c.no) || '—'}</td><td>${escH(c.month) || '—'}</td><td>${escH(c.expiry) || '—'} ${st}</td><td>${fileListHtml(c.files)}</td>
+      <td><button class="sm" data-cedit="${escH(c.id)}">编辑</button><button class="sm danger" data-cdel="${escH(c.id)}">删除</button></td></tr>`;
   }).join('');
   $('#perDetail').innerHTML = `<div class="card"><h3>${escH(p.name)}</h3><div id="perOcc" class="tip"></div>
-    <div class="form"><label>姓名</label><input id="pfName" value="${escH(p.name)}"><label>岗位</label><input id="pfRole" list="roleList" value="${escH(p.role)}"><datalist id="roleList">${PERS_META.roles.map(r => `<option value="${r}">`).join('')}</datalist>
-    <label>手机</label><input id="pfPhone" value="${escH(p.phone)}"><label>备注</label><input id="pfNote" value="${escH(p.note)}"></div>
+    <div class="form">
+      <div class="f"><label>姓名</label><input id="pfName" value="${escH(p.name)}"></div>
+      <div class="f"><label>岗位</label><input id="pfRole" list="roleList" value="${escH(p.role)}"><datalist id="roleList">${PERS_META.roles.map(r => `<option value="${r}">`).join('')}</datalist></div>
+      <div class="f"><label>手机</label><input id="pfPhone" value="${escH(p.phone)}"></div>
+      <div class="f"><label>备注</label><input id="pfNote" value="${escH(p.note)}"></div>
+    </div>
     <div class="actions"><button class="primary" id="btnPfSave">保存</button><button class="danger" id="btnPfDel">删除这个人（证件文件移到回收站）</button></div></div>
     <div class="card"><h3>证件</h3>
-    <table class="grid"><thead><tr><th>类型</th><th>编号</th><th>月份</th><th>有效期</th><th>文件</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="tip">还没有证件</td></tr>'}</tbody></table>
+    <table class="grid"><thead><tr><th>类型</th><th>编号</th><th>月份</th><th>有效期</th><th>附件</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="tip">还没有证件</td></tr>'}</tbody></table>
     <div class="actions"><button class="primary" id="btnCertAdd">${uiIcon('add')}添加证件</button><button id="btnClaim">从资料库认领（文件名含「${escH(p.name)}」的）</button></div></div>`;
-  $$('[data-cshow]').forEach(b => b.onclick = () => b.dataset.cshow && api.call('shell:show', b.dataset.cshow));
+  wireFileActions($('#perDetail'));
   $('#btnPfSave').onclick = async () => { try { PERS = await api.call('person:save', { id: p.id, name: $('#pfName').value, role: $('#pfRole').value, phone: $('#pfPhone').value, note: $('#pfNote').value }); drawPersons(); toast('已保存'); } catch (e) { toast(e.message, 4000); } };
   $('#btnPfDel').onclick = async () => { if (!confirm(`删除「${p.name}」及其全部证件记录？\n证件文件会移到回收站（从资料库认领来的文件不动）。`)) return; PERS = await api.call('person:delete', p.id); perSel = null; await loadPersons(); };
   $('#btnCertAdd').onclick = () => addCert(p);
@@ -1023,11 +1646,12 @@ async function readPersReq() {
   autoSave();
 }
 function drawPersReq() {
+  if (!P) return;
   const R = P.persReq || { roles: [], company: [] };
   const ML = window.__monthlyList || [];
   const roleHtml = R.roles.map((r, i) => {
     const opts = [...PERS].sort((a, b) => (b.role === r.role) - (a.role === r.role));
-    return `<div class="persrow" style="padding:6px 0;border-bottom:1px solid #eef"><label class="chk"><input type="checkbox" data-prOn="${i}" ${r.on ? 'checked' : ''}> <b>${escH(r.role)}</b></label>
+    return `<div class="persrow" data-role-idx="${i}" style="padding:6px 0;border-bottom:1px solid #eef"><label class="chk"><input type="checkbox" data-prOn="${i}" ${r.on ? 'checked' : ''}> <b>${escH(r.role)}</b></label>
       人员 <select data-prPerson="${i}"><option value="">（未指派）</option>${opts.map(p => `<option value="${p.id}" ${p.id === r.personId ? 'selected' : ''}>${escH(p.name)}${p.role ? '（' + escH(p.role) + '）' : ''}</option>`).join('')}</select>
       要交：${PERS_META.types.filter(t => t !== '其他').map(t => `<label class="chk"><input type="checkbox" data-prNeed="${i}" value="${t}" ${r.needs.includes(t) ? 'checked' : ''}> ${t}</label>`).join(' ')}
       社保/公积金近 <input type="number" min="0" max="36" style="width:50px" data-prMonths="${i}" value="${r.months || ''}"> 个月
@@ -1037,22 +1661,64 @@ function drawPersReq() {
       对应月更文件 <select data-pcMon="${i}"><option value="">（清单里没有）</option>${ML.map(m => `<option value="${m.id}" ${m.id === c.monthlyId ? 'selected' : ''}>${escH(m.name)}</option>`).join('')}</select>
       近 <input type="number" min="0" max="36" style="width:50px" data-pcMonths="${i}" value="${c.months || ''}"> 个月内${(c.evidence || []).length ? `<br><small class="tip">依据：${escH(c.evidence[0])}</small>` : ''}</div>`).join('');
   $('#persReq').innerHTML = (roleHtml || compHtml) ? roleHtml + compHtml : '<p class="tip">招标文件里没读到对具体岗位/月更文件的要求。需要的话点「加一个岗位」手动加。</p>';
-  if (P.id && R.roles.length) api.call('person:occupancy', { personId: '', projectId: P.id }).then(r => {
-    for (const c of r.conflicts) {
-      const i = R.roles.findIndex(x => x.personId === c.personId && x.role === c.role); const row = i >= 0 && $$('.persrow')[i]; if (!row) continue;
-      const nm = (PERS.find(x => x.id === c.personId) || {}).name || '该人员';
-      row.insertAdjacentHTML('beforeend', `<br><small style="color:${c.level === 'red' ? '#c0392b' : '#d68910'}">${uiIcon(statusIcons[c.level] || 'warning')}${escH(nm)}${c.sameDay ? ' 与「' + escH(c.other) + '」同一天开标（' + escH(c.otherBid) + '）' : ' 同时还在「' + escH(c.other) + '」在投' + (c.otherBid ? '，开标 ' + escH(c.otherBid) : '')}</small>`);
-    }
-  }).catch(() => {});
-  const upd = () => autoSave();
+  refreshPersWarnings(false);
+  const upd = async () => { await autoSave(); await refreshPersWarnings(true); };
   $$('[data-prOn]').forEach(e => e.onchange = () => { R.roles[+e.dataset.pron].on = e.checked; upd(); });
   $$('[data-prPerson]').forEach(e => e.onchange = () => { R.roles[+e.dataset.prperson].personId = e.value; upd(); });
   $$('[data-prNeed]').forEach(e => e.onchange = () => { const r = R.roles[+e.dataset.prneed]; r.needs = e.checked ? [...new Set([...r.needs, e.value])] : r.needs.filter(t => t !== e.value); upd(); });
   $$('[data-prMonths]').forEach(e => e.onchange = () => { R.roles[+e.dataset.prmonths].months = +e.value || 0; upd(); });
-  $$('[data-prDel]').forEach(e => e.onclick = () => { R.roles.splice(+e.dataset.prdel, 1); upd(); drawPersReq(); });
-  $$('[data-pcOn]').forEach(e => e.onchange = () => { R.company[+e.dataset.pcon].on = e.checked; upd(); });
-  $$('[data-pcMon]').forEach(e => e.onchange = () => { R.company[+e.dataset.pcmon].monthlyId = e.value; upd(); });
-  $$('[data-pcMonths]').forEach(e => e.onchange = () => { R.company[+e.dataset.pcmonths].months = +e.value || 0; upd(); });
+  $$('[data-prDel]').forEach(e => e.onclick = () => { R.roles.splice(+e.dataset.prdel, 1); autoSave(); drawPersReq(); });
+  $$('[data-pcOn]').forEach(e => e.onchange = () => { R.company[+e.dataset.pcon].on = e.checked; autoSave(); });
+  $$('[data-pcMon]').forEach(e => e.onchange = () => { R.company[+e.dataset.pcmon].monthlyId = e.value; autoSave(); });
+  $$('[data-pcMonths]').forEach(e => e.onchange = () => { R.company[+e.dataset.pcmonths].months = +e.value || 0; autoSave(); });
+}
+async function refreshPersWarnings(saveIfNeeded = true) {
+  if (!P) return;
+  const seq = _projSeq, pid = P.id;
+  const R = P.persReq || { roles: [], company: [] };
+  $$('#persReq .pers-dyn-warn').forEach(el => el.remove());
+  if ($('#persSocialBox')) $('#persSocialBox').innerHTML = '';
+  if (!R.roles.length) return;
+  if (!P.id && saveIfNeeded && R.roles.some(r => r.personId)) {
+    await saveProject(true);
+    if (isStaleProj(seq, pid)) return;
+  }
+  if (!P.id) return;
+  try {
+    const [occ, soc] = await Promise.all([
+      api.call('person:occupancy', { personId: '', projectId: P.id }),
+      api.call('person:socialCheck', { projectId: P.id }).catch(() => ({ issues: [] })),
+    ]);
+    if (isStaleProj(seq, P && P.id)) return;
+    $$('#persReq .pers-dyn-warn').forEach(el => el.remove());
+    for (const c of (occ && occ.conflicts) || []) {
+      const i = R.roles.findIndex(x => x.personId === c.personId && x.role === c.role);
+      const row = i >= 0 && $(`#persReq .persrow[data-role-idx="${i}"]`);
+      if (!row) continue;
+      const nm = (PERS.find(x => x.id === c.personId) || {}).name || '该人员';
+      const msg = c.ongoing
+        ? `${nm} 在「${c.other}」（${c.otherRole}）处于「${c.otherStatus || '已中标(在建)'}」锁定状态，不可重复担任`
+        : (c.sameDay ? `${nm} 与「${c.other}」同一天开标（${c.otherBid}）` : `${nm} 同时还在「${c.other}」在投${c.otherBid ? '，开标 ' + c.otherBid : ''}`);
+      row.insertAdjacentHTML('beforeend', `<small class="pers-dyn-warn" style="color:${c.level === 'red' ? '#c0392b' : '#d68910'}">${uiIcon(statusIcons[c.level] || 'warning')}${escH(msg)}</small>`);
+    }
+    const extraSocial = [];
+    for (const iss of (soc && soc.issues) || []) {
+      const idx = R.roles.findIndex(r => {
+        if (iss.personId && r.personId === iss.personId && (!iss.role || r.role === iss.role)) return true;
+        const p = PERS.find(x => x.id === r.personId);
+        return p && iss.text && iss.text.includes(p.name);
+      });
+      const row = idx >= 0 && $(`#persReq .persrow[data-role-idx="${idx}"]`);
+      if (row) {
+        row.insertAdjacentHTML('beforeend', `<small class="pers-dyn-warn" style="color:${iss.level === 'red' ? '#c0392b' : '#d68910'}">${uiIcon(statusIcons[iss.level] || 'warning')}${escH(iss.text)}</small>`);
+      } else {
+        extraSocial.push(iss);
+      }
+    }
+    if (extraSocial.length && $('#persSocialBox')) {
+      $('#persSocialBox').innerHTML = extraSocial.map(iss => `<div class="${iss.level === 'red' ? 'err' : 'warn'}">${uiIcon(statusIcons[iss.level] || 'warning')}${escH(iss.text)}</div>`).join('');
+    }
+  } catch { /* ignore */ }
 }
 $('#btnPersRead').onclick = async () => { if (P.persReq && !confirm('重新读取会覆盖你在上面改过的内容，继续吗？')) return; await readPersReq(); drawPersReq(); };
 $('#btnPersAddRole').onclick = async () => {
@@ -1064,6 +1730,8 @@ $('#btnPersAddRole').onclick = async () => {
   P.persReq.roles.push({ role: r.role, needs: [], months: 0, evidence: [], personId: ps.length === 1 ? ps[0].id : '', on: true }); autoSave(); drawPersReq();
 };
 $('#btnPersApply').onclick = () => run('#btnPersApply', async () => {
+  if (!P) return;
+  const seq = _projSeq, pid = P.id;
   const R = P.persReq || { roles: [], company: [] };
   const roles = R.roles.filter(r => r.on && r.needs.length);
   const company = R.company.filter(c => c.on);
@@ -1071,7 +1739,10 @@ $('#btnPersApply').onclick = () => run('#btnPersApply', async () => {
   const bidRaw = String(P.fields['开标时间'] || P.fields['投标截止时间'] || '');
   const bm = bidRaw.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
   const res = await api.call('persons:apply', { roles, company, bidDate: bm ? `${bm[1]}-${bm[2].padStart(2, '0')}-${bm[3].padStart(2, '0')}` : '' });
-  library = await api.call('lib:scanAll');
+  if (isStaleProj(seq, pid)) return;
+  const scanned = await api.call('lib:scanAll', { project: P });
+  if (isStaleProj(seq, pid)) return;
+  library = scanned;
   const prev = P.composeOrder || library.map(it => ({ id: it.id, title: it.name, selected: false, reasons: [] }));
   const byId = Object.fromEntries(library.map(i => [i.id, i]));
   const keep = prev.filter(o => byId[o.id] && !byId[o.id].virtual);
@@ -1085,9 +1756,27 @@ $('#btnPersApply').onclick = () => run('#btnPersApply', async () => {
 });
 
 // ---------------- 投标前自检（v1.7.2） ----------------
+function renderS7DepositStatus() {
+  const el = $('#s7DepositOut');
+  if (!el || !P) return;
+  const st = evalDepositPreview(P);
+  const dep = P.deposit || {};
+  const cls = st.level === 'red' ? 'err' : st.level === 'orange' ? 'warn' : 'ok';
+  const details = [
+    dep.method ? `方式：${dep.method}` : '',
+    dep.receiptNo ? `回执/保单号：${dep.receiptNo}` : '',
+    dep.guaranteeExpiry ? `保函有效期至：${dep.guaranteeExpiry}` : '',
+  ].filter(Boolean).join(' · ');
+  el.innerHTML = `<div class="${cls}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>${uiIcon(statusIcons[st.level] || 'warning')}<b>保证金 / 电子保函：</b>${escH(st.text)}${details ? ` <small>（${escH(details)}）</small>` : ''}</span><button type="button" class="sm" id="btnS7GoDep">去「项目信息」修改</button></div>`;
+  $('#btnS7GoDep').onclick = () => step('s2');
+}
 $('#btnPrecheck').onclick = () => run('#btnPrecheck', async () => {
   if (!P) return toast('先打开一个项目');
-  const r = await api.call('project:precheck', { id: P.id, fields: P.fields || {}, persReq: P.persReq || null, composeOrder: P.composeOrder || [], sections: P.sections || {}, bid: P.bid || {}, disq: P.disq || {}, priceCheck: P.priceCheck || {} });
+  const seq = _projSeq, pid = P.id;
+  collectFieldForms();
+  renderS7DepositStatus();
+  const r = await api.call('project:precheck', { id: P.id, fields: P.fields || {}, persReq: P.persReq || null, composeOrder: P.composeOrder || [], sections: P.sections || {}, bid: P.bid || {}, deposit: P.deposit || {}, postbid: P.postbid || {}, disq: P.disq || {}, priceCheck: P.priceCheck || {} });
+  if (isStaleProj(seq, pid)) return;
   const color = { red: '#c0392b', orange: '#d68910', green: '#1e8449' };
   const groups = [...new Set(r.items.map(i => i.group))];
   const head = r.red ? `<div class="warn red"><b>有 ${r.red} 项会出问题</b>${r.orange ? `，另有 ${r.orange} 项建议处理` : ''}。处理完再点一次“开始自检”。</div>`
@@ -1097,16 +1786,122 @@ $('#btnPrecheck').onclick = () => run('#btnPrecheck', async () => {
       .map(i => `<li style="color:${color[i.level]}">${uiIcon(statusIcons[i.level] || 'warning')}${escH(i.text)}</li>`).join('')}</ul>`).join('');
 });
 
-// ---------------- 导出投标包（v1.7.7） ----------------
+// ---------------- 导出投标包（v1.8.0） ----------------
 $('#btnPack').onclick = () => run('#btnPack', async () => {
-  if (!P) return toast('先打开一个项目');
-  if (!(P.composeOrder || []).some(o => o.selected)) return toast('「⑤ 资料整合」里还没勾选要交的文件', 4000);
-  const dest = await api.call('dialog:dir'); if (!dest) return;
+  await ensureProjectSaved();
+  const seq = _projSeq, pid = P.id;
+  const mode = ($('#packMode') && $('#packMode').value) || 'full';
+  if (mode === 'qual' && !(P.composeOrder || []).some(o => o.selected)) return toast('「资料整合排版」里还没勾选要交的文件', 4000);
   try {
-    const r = await api.call('project:exportPack', { name: P.name || (P.fields && P.fields['项目名称']) || '项目', composeOrder: P.composeOrder, destParent: dest });
-    $('#packOut').innerHTML = `<div class="ok">已整理 ${r.count} 个文件到：<span class="mono">${escH(r.dir)}</span> <button class="sm" id="btnPackOpen">打开文件夹</button></div>` + (r.missing.length ? `<div class="warn red"><b>缺失：</b><ul>${r.missing.map(m => `<li>${escH(m)}</li>`).join('')}</ul></div>` : '');
+    const r = await api.call('project:exportPack', { projectId: P.id, mode });
+    if (isStaleProj(seq, pid)) return;
+    const warns = [].concat(r.warnings || [], r.missing || []);
+    const fileLines = (r.files || []).slice(0, 30).map(f => `<li>${escH(typeof f === 'string' ? f : (f.rel || f.dest || f.name || JSON.stringify(f)))}</li>`).join('');
+    $('#packOut').innerHTML = `<div class="ok">${uiIcon('check')}已导出${mode === 'full' ? '完整投标包' : '资格证明包'}（${r.count || 0} 个文件）到：<span class="mono">${escH(r.dir)}</span> <button type="button" class="sm" id="btnPackOpen">打开文件夹</button></div>`
+      + (warns.length ? `<div class="warn"><b>提醒/缺失：</b><ul>${warns.map(w => `<li>${escH(typeof w === 'string' ? w : (w.category ? `${w.category}：${w.reason}` : JSON.stringify(w)))}</li>`).join('')}</ul></div>` : '')
+      + (fileLines ? `<details style="margin-top:6px"><summary class="tip" style="cursor:pointer">查看已打包文件（${(r.files || []).length}项）</summary><ul class="short">${fileLines}${(r.files || []).length > 30 ? '<li>…</li>' : ''}</ul></details>` : '');
     $('#btnPackOpen').onclick = () => api.call('shell:open', r.dir);
   } catch (e) { toast(e.message, 5000); }
+});
+
+// ---------------- 暗标去痕 & 跨文档一致性体检 ----------------
+let _lastCheckedFiles = [];
+let _resPickedFiles = [];
+const parseKwInput = val => String(val || '').split(/[\n,，、;；]+/).map(s => s.trim()).filter(Boolean);
+
+$('#btnConsistency').onclick = () => run('#btnConsistency', async () => {
+  await ensureProjectSaved();
+  const seq = _projSeq, pid = P.id;
+  const r = await api.call('compliance:checkConsistency', { projectId: P.id });
+  if (isStaleProj(seq, pid)) return;
+  _lastCheckedFiles = r.checkedFiles || [];
+  const issues = r.issues || [
+    ...(r.mismatches || []).map(m => ({ level: m.severity || 'red', field: m.field, expected: m.expected, found: m.detail || m.found, file: m.file })),
+    ...(r.residue || []).map(x => ({ level: 'orange', field: '旧项目/禁用词残留', expected: '无残留', found: `${x.keyword || ''}：${x.snippet || x.reason || ''}`, file: x.file })),
+  ];
+  if (!(_lastCheckedFiles.length)) {
+    $('#consistencyOut').innerHTML = '<div class="warn">项目文件夹下暂未扫描到可检查的 .docx / .txt 文档（请先生成文件夹并放入/生成标书文档）。</div>';
+    return;
+  }
+  if (!issues.length) {
+    $('#consistencyOut').innerHTML = `<div class="ok">${uiIcon('check')}已核查 ${_lastCheckedFiles.length} 份文档，关键字段（项目名称、编号、报价、大写、工期、项目经理）均一致，未发现旧项目残留。</div>`;
+    return;
+  }
+  const color = { red: '#c0392b', orange: '#d68910', green: '#1e8449' };
+  $('#consistencyOut').innerHTML = `<div class="warn">已核查 ${_lastCheckedFiles.length} 份文档，发现 <b>${issues.length}</b> 项问题：</div>`
+    + `<table class="grid"><thead><tr><th>级别</th><th>字段</th><th>预期值</th><th>文档中发现</th><th>所在文件</th></tr></thead><tbody>${issues.map(it =>
+      `<tr><td><span class="badge ${it.level === 'red' ? 'red' : it.level === 'orange' ? 'org' : 'grn'}">${escH(it.level || 'warn')}</span></td><td>${escH(it.field || '')}</td><td>${escH(it.expected || '—')}</td><td style="color:${color[it.level] || '#c0392b'}">${escH(it.found || '')}</td><td>${it.file ? fileActionsHtml(it.file, { showName: true }) : '—'}</td></tr>`
+    ).join('')}</tbody></table>`;
+  wireFileActions($('#consistencyOut'));
+});
+
+$('#btnDbPick').onclick = async () => {
+  const f = await api.call('dialog:files', { filters: [{ name: 'Word 文档', extensions: ['docx'] }] });
+  if (f && f.length) $('#dbSrcPath').value = f[0];
+};
+$('#btnDbFillKws').onclick = () => {
+  const kws = [S.company && S.company.投标人名称, S.company && S.company.法定代表人, S.company && S.company.授权代表, P && P.bid && P.bid.项目经理, ...(reuseRows || []).map(r => r.old)].filter(Boolean);
+  $('#dbKeywords').value = [...new Set(kws)].join('，');
+};
+$('#btnCleanDarkBid').onclick = () => run('#btnCleanDarkBid', async () => {
+  const seq = _projSeq, pid = P && P.id;
+  const srcPath = $('#dbSrcPath').value.trim();
+  if (!srcPath) return toast('请先选择需要清洗的暗标 .docx 文件');
+  const overwrite = $('#dbOverwrite').checked;
+  let destPath = srcPath;
+  if (!overwrite) {
+    destPath = await api.call('dialog:save', { defaultPath: srcPath.replace(/(\.[^.]+)$/, '_暗标已清洗$1'), filters: [{ name: 'Word 文档', extensions: ['docx'] }] });
+    if (!destPath || isStaleProj(seq, pid)) return;
+  }
+  const r = await api.call('compliance:cleanDarkBid', {
+    srcPath, destPath,
+    stripHeaders: $('#dbStripHeaders').checked,
+    stripComments: $('#dbStripComments').checked,
+    keywords: parseKwInput($('#dbKeywords').value),
+  });
+  if (isStaleProj(seq, pid)) return;
+  const hits = r.remainingHits || [];
+  $('#darkBidOut').innerHTML = `<div class="${hits.length ? 'warn' : 'ok'}">${uiIcon(hits.length ? 'warning' : 'check')}清洗完成：<span class="mono">${escH(r.destPath)}</span> ${fileActionsHtml(r.destPath)}<br>已清理元数据 ${(r.removedMeta || []).length} 项、处理部件 ${(r.strippedParts || []).length} 个。${hits.length ? ` <b class="red">仍命中 ${hits.length} 处敏感词，请手动处理！</b>` : ' 未残留所填敏感词。'}</div>`
+    + (hits.length ? `<ul class="short">${hits.map(h => `<li class="red">[${escH(h.part)}] <b>${escH(h.keyword)}</b>：${escH(h.snippet)}</li>`).join('')}</ul>` : '');
+  wireFileActions($('#darkBidOut'));
+});
+
+$('#btnResFillKws').onclick = () => {
+  const kws = (reuseRows || []).map(r => r.old).filter(Boolean);
+  if (!kws.length) return toast('暂未在「模板套用」中记录旧替换词，可手动输入');
+  $('#resKeywords').value = [...new Set(kws)].join('，');
+};
+$('#btnResPickFiles').onclick = async () => {
+  const f = await api.call('dialog:files', { filters: [{ name: '文档', extensions: ['docx', 'txt'] }] });
+  if (!f || !f.length) return;
+  _resPickedFiles = f;
+  $('#resFileHint').textContent = `已选 ${f.length} 个文件`;
+  await runResidueScan(_resPickedFiles);
+};
+async function runResidueScan(files) {
+  const keywords = parseKwInput($('#resKeywords').value);
+  if (!keywords.length) return toast('请先输入要排查的关键词（如旧项目名称、旧招标人）');
+  const r = await api.call('compliance:scanResidue', { files, keywords });
+  const hitFiles = (r.files || []).filter(x => (x.hits || []).length);
+  if (!hitFiles.length) {
+    $('#residueOut').innerHTML = `<div class="ok">${uiIcon('check')}已扫描 ${files.length} 份文件，未发现指定关键词残留。</div>`;
+    return;
+  }
+  $('#residueOut').innerHTML = hitFiles.map(x => `<div class="err">${uiIcon('error')}<b>${escH(base(x.file))}</b> 命中 ${x.hits.length} 处 ${fileActionsHtml(x.file)}<ul class="short">${x.hits.map(h => `<li>[${escH(h.part)}] <b>${escH(h.keyword)}</b>：${escH(h.snippet)}</li>`).join('')}</ul></div>`).join('');
+  wireFileActions($('#residueOut'));
+}
+$('#btnResScanProj').onclick = () => run('#btnResScanProj', async () => {
+  await ensureProjectSaved();
+  let files = _lastCheckedFiles.slice();
+  if (!files.length) {
+    const cr = await api.call('compliance:checkConsistency', { projectId: P.id });
+    _lastCheckedFiles = cr.checkedFiles || [];
+    files = _lastCheckedFiles.slice();
+  }
+  if (!files.length && _resPickedFiles.length) files = _resPickedFiles.slice();
+  if (!files.length) return toast('项目文件夹里暂未找到可扫描的 .docx / .txt 文档，请先生成文件或点「选择文件扫描」');
+  $('#resFileHint').textContent = `项目文档 ${files.length} 份`;
+  await runResidueScan(files);
 });
 
 // ---------------- 报价复核（v1.7.6） ----------------
@@ -1139,11 +1934,11 @@ const ACH_FIELDS = a => [
   { key: 'note', label: '备注', value: a.note || '' }];
 async function loadAch() {
   ACHS = await api.call('ach:list');
-  $('#achList').innerHTML = ACHS.length ? `<table class="tbl"><tr><th>项目</th><th>业主</th><th>金额(万元)</th><th>合同日期</th><th>竣工日期</th><th>文件</th><th></th></tr>${ACHS.map(a =>
-    `<tr><td><b>${escH(a.name)}</b>${a.category ? `<br><small class="tip">${escH(a.category)}</small>` : ''}</td><td>${escH(a.owner) || '—'}</td><td>${a.amount || '—'}</td><td>${escH(a.signDate) || '—'}</td><td>${escH(a.doneDate) || '—'}</td><td>${(a.files || []).length}${(a.files || []).length ? ` <button class="sm" data-ashow="${escH(a.files[0])}">查看</button>` : ''}</td>
-      <td><button class="sm" data-aedit="${escH(a.id)}">编辑</button><button class="sm" data-afile="${escH(a.id)}">加文件</button><button class="sm danger" data-adel="${escH(a.id)}">删除</button></td></tr>`).join('')}</table>`
+  $('#achList').innerHTML = ACHS.length ? `<table class="grid"><thead><tr><th>项目</th><th>业主</th><th>金额(万元)</th><th>合同日期</th><th>竣工日期</th><th>文件</th><th></th></tr></thead><tbody>${ACHS.map(a =>
+    `<tr><td><b>${escH(a.name)}</b>${a.category ? `<br><small class="tip">${escH(a.category)}</small>` : ''}</td><td>${escH(a.owner) || '—'}</td><td>${a.amount || '—'}</td><td>${escH(a.signDate) || '—'}</td><td>${escH(a.doneDate) || '—'}</td><td>${fileListHtml(a.files)}</td>
+      <td><button class="sm" data-aedit="${escH(a.id)}">编辑</button><button class="sm" data-afile="${escH(a.id)}">加文件</button><button class="sm danger" data-adel="${escH(a.id)}">删除</button></td></tr>`).join('')}</tbody></table>`
     : '<p class="tip">还没有业绩。点右上「新增业绩」。</p>';
-  $$('[data-ashow]').forEach(b => b.onclick = () => api.call('shell:open', b.dataset.ashow));
+  wireFileActions($('#achList'));
   $$('[data-aedit]').forEach(b => b.onclick = async () => { const a = ACHS.find(x => x.id === b.dataset.aedit); const r = await askForm('编辑业绩', ACH_FIELDS(a)); if (!r) return; try { await api.call('ach:save', { ach: { ...r, id: a.id } }); loadAch(); } catch (e) { toast(e.message, 4000); } });
   $$('[data-afile]').forEach(b => b.onclick = async () => { const f = await api.call('dialog:files', { filters: [{ name: '合同/验收证明', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'docx', 'doc'] }] }); if (!f.length) return; const a = ACHS.find(x => x.id === b.dataset.afile); await api.call('ach:save', { ach: a, files: f }); loadAch(); });
   $$('[data-adel]').forEach(b => b.onclick = async () => { const a = ACHS.find(x => x.id === b.dataset.adel); if (!confirm(`删除业绩「${a.name}」？它的文件会移到回收站。`)) return; await api.call('ach:delete', a.id); loadAch(); });
@@ -1156,7 +1951,7 @@ $('#btnAchAdd').onclick = async () => {
 $('#btnAchMatch').onclick = () => run('#btnAchMatch', async () => {
   if (!P) return toast('先打开一个项目');
   const r = await api.call('ach:match', { sections: P.sections || {}, fields: P.fields || {} });
-  if (!r.req) { $('#achOut').innerHTML = '<p class="tip">招标文件解析结果里没读到对业绩的要求（可能没做「① 招标文件解析」或招标文件没写）。仍可去「业绩库」自己挑。</p>'; return; }
+  if (!r.req) { $('#achOut').innerHTML = '<p class="tip">招标文件解析结果里没读到对业绩的要求（可能没做「招标文件解析」或招标文件没写）。仍可去「业绩库」自己挑。</p>'; return; }
   const q = r.req; const cond = [q.years ? `近${q.years}年` : '', q.since ? `${q.since} 以来` : '', q.minAmount ? `单项不少于 ${q.minAmount / 1e4} 万元` : '', `${q.count} 项`, q.kind].filter(Boolean).join('，');
   $('#achOut').innerHTML = `<div class="${r.solid >= r.need ? 'ok' : 'warn red'}"><b>要求：${escH(cond)}</b>；业绩库里符合 ${r.solid} 项${r.solid >= r.need ? '，够用。' : `，还差 ${r.need - r.solid} 项。`}</div><p class="tip">依据：${escH(q.evidence[0])}</p>`
     + (r.matched.length ? `<h4 style="margin:8px 0 4px">可用业绩</h4><ul style="margin:0;padding-left:18px">${r.matched.map(m => `<li>${escH(m.name)}（${m.amount || '—'}万元，${escH(m.doneDate || m.signDate || '无日期')}）${m.flags.length ? `<small style="color:#d68910"> ${uiIcon('warning')}${escH(m.flags.join('；'))}</small>` : ''}</li>`).join('')}</ul>` : '')
@@ -1166,13 +1961,16 @@ $('#btnAchMatch').onclick = () => run('#btnAchMatch', async () => {
 // ---------------- 废标风险检查（v1.7.4） ----------------
 async function drawDisq() {
   if (!P) return toast('先打开一个项目');
-  const r = await api.call('project:disqualify', { fields: P.fields || {}, bid: P.bid || {}, sections: P.sections || {}, disq: P.disq || {} });
+  const seq = _projSeq, pid = P.id;
+  collectFieldForms();
+  const r = await api.call('project:disqualify', { fields: P.fields || {}, bid: P.bid || {}, deposit: P.deposit || {}, sections: P.sections || {}, disq: P.disq || {} });
+  if (isStaleProj(seq, pid)) return;
   const color = { red: '#c0392b', orange: '#d68910', green: '#1e8449' };
   const cats = [...new Set(r.items.map(i => i.cat))];
   $('#disqOut').innerHTML = `<h4 style="margin:8px 0 4px">自动核对</h4><ul style="margin:0;padding-left:18px">${r.auto.map(a => `<li style="color:${color[a.level]}">${uiIcon(statusIcons[a.level] || 'warning')}${escH(a.text)}</li>`).join('')}</ul>`
     + (r.items.length ? `<h4 style="margin:12px 0 4px">否决/实质性条款（共 ${r.items.length} 条，还有 <span id="disqPend">${r.pending}</span> 条没确认）</h4>` + cats.map(c => `<div style="margin:6px 0 2px"><b>${escH(c)}</b></div>` + r.items.filter(i => i.cat === c).map(i =>
       `<label class="chk" style="display:block;padding:3px 0"><input type="checkbox" data-dq="${escH(i.id)}" ${i.checked ? 'checked' : ''}> ${escH(i.text)}</label>`).join('')).join('')
-      : '<p class="tip">没读到否决条款：可能还没做「① 招标文件解析」，或招标文件里没有明确的否决条款写法。请对照招标文件原文自查。</p>');
+      : '<p class="tip">没读到否决条款：可能还没做「招标文件解析」，或招标文件里没有明确的否决条款写法。请对照招标文件原文自查。</p>');
   $$('[data-dq]').forEach(e => e.onchange = () => {
     P.disq = P.disq || { checked: {} }; P.disq.checked = P.disq.checked || {};
     if (e.checked) P.disq.checked[e.dataset.dq] = true; else delete P.disq.checked[e.dataset.dq];
@@ -1222,15 +2020,19 @@ function intakeReview(rows, ML) {
         <td class="f-library"><select data-f="category"><option value="">（选择类别）</option>${cats.map(c => `<option ${c === r.category ? 'selected' : ''}>${escH(c)}</option>`).join('')}</select></td></tr>`;
     }).join('');
     dlg.innerHTML = `<h3>自动分析结果：请核对后入库</h3><p class="tip">软件从文件内容里认出了下面这些信息，识别不准或缺的地方请直接改；改好点「确认入库」。选「跳过」的不会入库。</p>
+      <div id="intakeErr" role="alert"></div>
       <div style="max-height:62vh;overflow:auto"><table class="grid"><thead><tr><th>文件</th><th>归到</th><th colspan="5">详细（随归属变化）</th></tr></thead><tbody>${trs}</tbody></table></div>
       <div class="actions"><button class="primary" id="intakeOk">确认入库</button><button id="intakeCancel">取消</button></div>`;
     document.body.appendChild(dlg);
+    const errBox = dlg.querySelector('#intakeErr');
+    const showDlgErr = msg => { errBox.innerHTML = msg ? `<div class="err">${uiIcon('error')}${escH(msg)}</div>` : ''; };
     const sync = tr => { const k = tr.querySelector('[data-f=kind]').value; tr.className = 'k-' + k; };
     $$('.intake tr[data-i] [data-f=kind]').forEach(s => s.onchange = () => sync(s.closest('tr')));
     const css = document.createElement('style'); css.textContent = '.intake tr .f-person,.intake tr .f-monthly,.intake tr .f-library{display:none}.intake tr.k-person .f-person,.intake tr.k-monthly .f-monthly,.intake tr.k-library .f-library{display:table-cell}.intake td{vertical-align:top}'; dlg.appendChild(css);
     const done = v => { dlg.close(); dlg.remove(); resolve(v); };
     dlg.querySelector('#intakeCancel').onclick = () => done(false);
     dlg.querySelector('#intakeOk').onclick = async () => {
+      showDlgErr('');
       const out = []; let bad = 0;
       dlg.querySelectorAll('tr[data-i]').forEach(tr => {
         const g = f => { const e = tr.querySelector(`[data-f=${f}]`); return e ? e.value : ''; };
@@ -1241,9 +2043,9 @@ function intakeReview(rows, ML) {
         if (kind === 'library' && !row.category) bad++;
         out.push(row);
       });
-      if (bad) return toast(`还有 ${bad} 行没选完整（人员/项目/类别），请补上或选「跳过」`, 4000);
+      if (bad) return showDlgErr(`还有 ${bad} 行没选完整（人员/项目/类别），请补上或选「跳过」`);
       if (!out.length) return done(false);
-      try { const c = await api.call('analyze:commit', { rows: out }); toast(`已入库：人员证件 ${c.person}、月更文件 ${c.monthly}、公司资料 ${c.library}${c.skipped ? '，跳过 ' + c.skipped : ''}`, 5000); } catch (e) { toast('入库失败：' + e.message, 6000); return; }
+      try { const c = await api.call('analyze:commit', { rows: out }); toast(`已入库：人员证件 ${c.person}、月更文件 ${c.monthly}、公司资料 ${c.library}${c.skipped ? '，跳过 ' + c.skipped : ''}`, 5000); } catch (e) { showDlgErr('入库失败：' + e.message); return; }
       done(true); refreshAfterIntake();
     };
     dlg.showModal();
@@ -1257,17 +2059,18 @@ function refreshAfterIntake() {
 }
 async function pickIntake() { const f = await api.call('dialog:files', { filters: [{ name: '证件/证明', extensions: ['png', 'jpg', 'jpeg', 'bmp', 'webp', 'pdf', 'docx', 'doc'] }] }); if (f && f.length) smartIntake(f); }
 $$('[data-intake]').forEach(b => b.onclick = pickIntake);
-dropZone($('#page-persons'), smartIntake); dropZone($('#page-expiry'), smartIntake);
+dropZone($('#page-persons'), smartIntake); dropZone($('#page-expiry'), smartIntake); dropZone($('#page-library'), smartIntake);
 
 // ---------------- 到期与月更（2026-12-10 深化第1期） ----------------
-const todayStr = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
 // 简易表单弹窗（Electron 里没有 prompt()）；返回 {字段:值} 或 null（取消）；deleteBtn 点了返回 {__delete:true}
 function askForm(title, fields, hint = '', opts = {}) {
   return new Promise(resolve => {
     const dlg = document.createElement('dialog'); dlg.className = 'askdlg';
     dlg.innerHTML = `<form method="dialog"><h3>${escH(title)}</h3>${hint ? `<p class="tip">${escH(hint)}</p>` : ''}${fields.map(f => `<label class="tip">${escH(f.label)}</label>${f.type === 'select'
       ? `<select name="${f.key}">${f.options.map(([v, t]) => `<option value="${v}" ${v === f.value ? 'selected' : ''}>${t}</option>`).join('')}</select>`
-      : `<input name="${f.key}" type="${f.type || 'text'}" value="${escH(f.value)}">`}`).join('')}
+      : f.type === 'textarea'
+        ? `<textarea name="${f.key}" rows="${f.rows || 5}" placeholder="${escH(f.placeholder || '')}">${escH(f.value)}</textarea>`
+        : `<input name="${f.key}" type="${f.type || 'text'}" value="${escH(f.value)}" placeholder="${escH(f.placeholder || '')}">`}`).join('')}
       <div class="actions"><button class="primary" value="ok">确定</button><button value="cancel">取消</button>${opts.deleteBtn ? `<button class="danger" value="del">${escH(opts.deleteBtn)}</button>` : ''}</div></form>`;
     document.body.appendChild(dlg);
     dlg.addEventListener('close', () => {
@@ -1305,18 +2108,20 @@ function drawExpiry() {
   const d = expData, c = d.counts;
   $('#remPerson').value = d.remind.personDays; $('#remCompany').value = d.remind.companyDays; $('#remDay').value = d.remind.monthlyDay;
   $('#expSummary').innerHTML = `<p>${['expired', 'd30', 'd60', 'd90'].map(k => `<span class="badge ${LV_CLS[k]}">${LV_TXT[k]} ${c[k]}</span>`).join(' ')}</p>`;
-  $('#expList').innerHTML = d.rows.length ? `<table class="grid"><thead><tr><th>类型</th><th>资料</th><th>类别</th><th>有效期至</th><th>剩余</th><th></th></tr></thead><tbody>${d.rows.map(r =>
-    `<tr><td>${r.kind}</td><td>${escH(r.name)}</td><td>${escH(r.category)}</td><td>${escH(r.expiry)}</td><td><span class="badge ${LV_CLS[r.level]}">${r.days < 0 ? '已过期 ' + (-r.days) + ' 天' : r.days + ' 天'}</span></td><td>${r.file ? `<button class="sm" data-expshow="${escH(r.file)}">查看</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="tip">没有在提醒范围内的证件/资料。</p>';
+  $('#expList').innerHTML = d.rows.length ? `<table class="grid"><thead><tr><th>类型</th><th>资料</th><th>类别</th><th>有效期至</th><th>剩余</th><th>附件</th></tr></thead><tbody>${d.rows.map(r => {
+    const files = (r.files && r.files.length) ? r.files : (r.file ? [r.file] : []);
+    return `<tr><td>${r.kind}</td><td>${escH(r.name)}</td><td>${escH(r.category)}</td><td>${escH(r.expiry)}</td><td><span class="badge ${LV_CLS[r.level]}">${r.days < 0 ? '已过期 ' + (-r.days) + ' 天' : r.days + ' 天'}</span></td><td>${files.length ? fileListHtml(files) : '—'}</td></tr>`;
+  }).join('')}</tbody></table>` : '<p class="tip">没有在提醒范围内的证件/资料。</p>';
   $('#expBeforeBid').innerHTML = d.beforeBid.length ? `<h4 class="red">在投项目开标日前就会过期</h4><ul>${d.beforeBid.map(b => `<li>${escH(b.project)}（开标 ${escH(b.bid)}）：${escH(b.name)} 有效期至 ${escH(b.expiry)}</li>`).join('')}</ul>` : '';
-  $$('[data-expshow]').forEach(b => b.onclick = () => api.call('shell:show', b.dataset.expshow));
   const SM = { never: ['未上传', 'blue'], due: ['待更新', 'red'], soon: ['即将到期', 'org'], ok: ['正常', 'grn'] };
-  $('#monthlyList').innerHTML = `<table class="grid"><thead><tr><th>名称</th><th>周期</th><th>上次更新</th><th>下次到期</th><th>状态</th><th>操作</th></tr></thead><tbody>${d.monthly.map(m => {
+  $('#monthlyList').innerHTML = `<table class="grid"><thead><tr><th>名称</th><th>周期</th><th>上次更新</th><th>下次到期</th><th>状态</th><th>最新文件 / 操作</th></tr></thead><tbody>${d.monthly.map(m => {
     const s = SM[m.status];
+    const latestFiles = (m.latest && m.latest.files) || [];
     return `<tr><td>${escH(m.name)}${m.note ? `<br><small class="tip">${escH(m.note)}</small>` : ''}</td><td>${PERIOD_TXT[m.period]}</td><td>${escH(m.lastDate) || '—'}</td><td>${escH(m.due) || '—'}</td><td><span class="badge ${s[1]}">${s[0]}</span></td>
-    <td>${m.url ? `<button class="sm" data-moweb="${escH(m.url)}">打开官网</button>` : ''}<button class="sm primary" data-moup="${escH(m.id)}">上传新版</button>${m.latest ? `<button class="sm" data-moshow="${escH(m.latest.files[0])}">看最新</button>` : ''}<button class="sm" data-moedit="${escH(m.id)}">编辑</button></td></tr>`;
+    <td>${latestFiles.length ? fileListHtml(latestFiles) : ''}<div class="actions" style="margin:4px 0 0">${m.url ? `<button class="sm" data-moweb="${escH(m.url)}">打开官网</button>` : ''}<button class="sm primary" data-moup="${escH(m.id)}">上传新版</button><button class="sm" data-moedit="${escH(m.id)}">编辑</button></div></td></tr>`;
   }).join('')}</tbody></table>`;
+  wireFileActions($('#page-expiry'));
   $$('[data-moweb]').forEach(b => b.onclick = () => api.call('shell:url', b.dataset.moweb));
-  $$('[data-moshow]').forEach(b => b.onclick = () => api.call('shell:show', b.dataset.moshow));
   $$('[data-moup]').forEach(b => b.onclick = async () => {
     const item = expData.monthly.find(m => m.id === b.dataset.moup);
     const files = await api.call('dialog:files', { filters: [{ name: '截图/证明', extensions: ['png', 'jpg', 'jpeg', 'pdf', 'docx'] }] });
@@ -1362,7 +2167,76 @@ $('#btnExpExport').onclick = async () => {
   if (dest) { await api.call('expiry:export', { dest }); toast('已导出'); api.call('shell:show', dest); }
 };
 
-// ---------------- 模板库 ----------------
+// ---------------- 模板库 + 技术方案片段库 ----------------
+function switchTplTab(tab) {
+  $$('[data-tpltab]').forEach(b => {
+    const on = b.dataset.tpltab === tab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  $('#tplTabFiles').hidden = tab !== 'files';
+  $('#tplTabSnippets').hidden = tab !== 'snippets';
+  $('#tplFileToolbar').style.display = tab === 'files' ? '' : 'none';
+  if (tab === 'snippets') loadSnippets();
+}
+$$('[data-tpltab]').forEach(b => b.onclick = () => switchTplTab(b.dataset.tpltab));
+
+let SNIPPETS = [];
+async function loadSnippets() {
+  SNIPPETS = await api.call('snippets:list');
+  S.techSnippets = SNIPPETS;
+  const cats = [...new Set(SNIPPETS.map(s => s.category).filter(Boolean))];
+  const curCat = $('#snipCatFilter').value;
+  $('#snipCatFilter').innerHTML = '<option value="">全部类别</option>' + cats.map(c => `<option value="${escH(c)}" ${c === curCat ? 'selected' : ''}>${escH(c)}</option>`).join('');
+  drawSnippets();
+}
+function drawSnippets() {
+  const q = ($('#snipSearch').value || '').trim().toLowerCase();
+  const cat = $('#snipCatFilter').value;
+  const list = SNIPPETS.filter(s => {
+    if (cat && s.category !== cat) return false;
+    if (!q) return true;
+    const tags = Array.isArray(s.tags) ? s.tags.join(' ') : String(s.tags || '');
+    return `${s.title || ''} ${s.category || ''} ${tags} ${s.content || ''}`.toLowerCase().includes(q);
+  });
+  $('#snipList').innerHTML = list.length ? list.map(s => {
+    const tags = Array.isArray(s.tags) ? s.tags : String(s.tags || '').split(/[,，\s]+/).filter(Boolean);
+    return `<div class="snip-card">
+      <div class="snip-card-head">
+        <div><b>${escH(s.title)}</b> ${s.category ? `<span class="badge blue">${escH(s.category)}</span>` : ''} ${tags.map(t => `<span class="badge">${escH(t)}</span>`).join(' ')}</div>
+        <div><button type="button" class="sm" data-sedit="${escH(s.id)}">编辑</button><button type="button" class="sm danger" data-sdel="${escH(s.id)}">删除</button></div>
+      </div>
+      <div class="snip-content">${escH(s.content || '')}</div>
+    </div>`;
+  }).join('') : '<p class="tip">还没有技术方案片段。点右上「新增技术方案片段」建立施工组织、质量安全、售后保障等常用素材。</p>';
+  $$('[data-sedit]').forEach(b => b.onclick = () => editSnippet(SNIPPETS.find(x => x.id === b.dataset.sedit)));
+  $$('[data-sdel]').forEach(b => b.onclick = async () => {
+    const s = SNIPPETS.find(x => x.id === b.dataset.sdel);
+    if (!s || !confirm(`删除片段「${s.title}」？`)) return;
+    SNIPPETS = await api.call('snippets:del', s.id);
+    S.techSnippets = SNIPPETS;
+    drawSnippets();
+  });
+}
+async function editSnippet(snip = {}) {
+  const tagsStr = Array.isArray(snip.tags) ? snip.tags.join('，') : (snip.tags || '');
+  const r = await askForm(snip.id ? '编辑技术方案片段' : '新增技术方案片段', [
+    { key: 'title', label: '片段标题（如：施工进度保证措施）', value: snip.title || '' },
+    { key: 'category', label: '分类（如：施工组织 / 质量控制 / 安全文明 / 售后服务）', value: snip.category || '' },
+    { key: 'tags', label: '匹配关键词标签（逗号分隔，如：工期，进度，节点控制）', value: tagsStr },
+    { key: 'content', label: '正文内容', type: 'textarea', rows: 8, value: snip.content || '' },
+  ]);
+  if (!r || !r.title.trim()) return;
+  const tags = r.tags.split(/[,，、\s]+/).map(x => x.trim()).filter(Boolean);
+  SNIPPETS = await api.call('snippets:save', { id: snip.id, title: r.title.trim(), category: r.category.trim(), tags, content: r.content });
+  S.techSnippets = SNIPPETS;
+  await loadSnippets();
+  toast('已保存技术方案片段');
+}
+$('#btnSnipAdd').onclick = () => editSnippet({});
+$('#snipSearch').oninput = drawSnippets;
+$('#snipCatFilter').onchange = drawSnippets;
+
 async function loadTemplates() {
   await loadTemplateList();
   const sets = await api.call('set:list');
@@ -1456,14 +2330,224 @@ $('#btnOfficeTest').onclick = () => run('#btnOfficeTest', async () => {
     : `<span class="red">转换失败：${escH(r.error || (r.results && r.results[0] && r.results[0].error) || '未知')}</span>`;
 });
 
-// ---------------- 启动 ----------------
+// ---------------- 开标与标后跟踪（s8） ----------------
+function addWorkdays(dateStr, workdays) {
+  const m = String(dateStr || '').match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+  if (!m) return '';
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  let left = Math.max(0, +workdays || 0);
+  while (left > 0) {
+    d.setDate(d.getDate() + 1);
+    const wd = d.getDay();
+    if (wd !== 0 && wd !== 6) left--;
+  }
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function countdownBadge(dueStr, label) {
+  if (!dueStr) return `<span class="badge">${escH(label)}：未设置截止日</span>`;
+  const m = String(dueStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return '';
+  const due = new Date(+m[1], +m[2] - 1, +m[3]);
+  const t = new Date();
+  const today = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+  const days = Math.round((due - today) / 86400000);
+  if (days < 0) return `<span class="badge red">${escH(label)}：已超期 ${-days} 天</span>`;
+  if (days === 0) return `<span class="badge red">${escH(label)}：就是今天到期</span>`;
+  if (days <= 2) return `<span class="badge org">${escH(label)}：还剩 ${days} 天</span>`;
+  return `<span class="badge grn">${escH(label)}：还剩 ${days} 天</span>`;
+}
+function renderPostbidCountdowns() {
+  const el = $('#s8Countdown');
+  if (!el || !P) return;
+  const depSt = $('#pbDepStatus').value;
+  const depDue = $('#pbDepDue').value;
+  const proSt = $('#pbProtestStatus').value;
+  const proDue = $('#pbProtestDue').value;
+  const depHtml = (depSt === '已退还' || depSt === '免缴/无需退还')
+    ? `<span class="badge grn">保证金：${escH(depSt)}</span>`
+    : countdownBadge(depDue, '保证金退还(5工作日)');
+  const proHtml = (proSt === '已过质疑期' || proSt === '不适用')
+    ? `<span class="badge grn">政采质疑：${escH(proSt)}</span>`
+    : countdownBadge(proDue, '政采质疑期(7工作日)');
+  el.innerHTML = depHtml + ' ' + proHtml;
+}
+function collectPostbidForm() {
+  if (!P) return;
+  const expectedId = P.id || '__new__';
+  const s8 = $('#s8');
+  const projPage = $('#page-project');
+  if (!s8 || !projPage || !projPage.classList.contains('on') || !s8.classList.contains('on') || s8.dataset.projId !== expectedId) return;
+  const pb = P.postbid || {};
+  pb.caLockId = $('#pbCaLockId').value.trim();
+  pb.result = $('#pbResult').value;
+  pb.awardDate = $('#pbAwardDate').value;
+  pb.finalPrice = $('#pbFinalPrice').value.trim();
+  pb.winAmount = $('#pbWinAmount').value.trim();
+  pb.receiptFile = $('#pbReceiptPath').value.trim();
+  pb.depositRefundStatus = $('#pbDepStatus').value;
+  pb.depositRefundDue = $('#pbDepDue').value;
+  pb.protestStatus = $('#pbProtestStatus').value;
+  pb.protestDue = $('#pbProtestDue').value;
+  pb.note = $('#pbNote').value;
+  P.postbid = pb;
+}
+async function checkS8OccupancyWarnings(saveFirst = false) {
+  if (!P) return;
+  const seq = _projSeq, pid = P.id;
+  if (saveFirst) { await saveProject(true); if (isStaleProj(seq, pid)) return; }
+  if (!P.id) { $('#s8OccOut').innerHTML = '<p class="tip">保存项目后自动核验多项目人员占用与同机/CA锁碰撞风险。</p>'; return; }
+  try {
+    const r = await api.call('occupancy:warnings', { projectId: P.id });
+    if (isStaleProj(seq, P && P.id)) return;
+    const pc = r.personConflicts || [];
+    const sm = r.sameMachineWarnings || [];
+    if (!pc.length && !sm.length) {
+      $('#s8OccOut').innerHTML = `<div class="ok">${uiIcon('check')}未发现同机/同标段/同CA锁碰撞或人员占用冲突。</div>`;
+      return;
+    }
+    const items = [
+      ...sm.map(w => `<div class="${w.level === 'red' ? 'err' : 'warn'}">${uiIcon(statusIcons[w.level] || 'warning')}${escH(w.text)}</div>`),
+      ...pc.map(c => {
+        const nm = (PERS.find(x => x.id === c.personId) || {}).name || c.personName || '拟派人员';
+        const txt = c.text || `${nm}（${c.role}）与「${c.other}」（${c.otherRole}）存在占用冲突${c.otherBid ? '（开标 ' + c.otherBid + '）' : ''}`;
+        return `<div class="${c.level === 'red' ? 'err' : 'warn'}">${uiIcon(statusIcons[c.level] || 'warning')}${escH(txt)}</div>`;
+      }),
+    ];
+    $('#s8OccOut').innerHTML = items.join('');
+  } catch (e) { $('#s8OccOut').innerHTML = `<div class="warn">${escH(e.message)}</div>`; }
+}
+async function renderPostbidStep() {
+  if (!P) return;
+  if ($('#s8')) $('#s8').dataset.projId = P.id || '__new__';
+  const pb = P.postbid || {};
+  const bidIso = String((P.fields && (P.fields['开标时间'] || P.fields['投标截止时间'])) || (P.bid && P.bid.投标日期) || '').slice(0, 10);
+  $('#pbCaLockId').value = pb.caLockId || '';
+  $('#pbResult').value = pb.result || '待开标';
+  $('#pbAwardDate').value = pb.awardDate || (/^\d{4}-\d{2}-\d{2}$/.test(bidIso) ? bidIso : '');
+  $('#pbFinalPrice').value = pb.finalPrice || (P.bid && P.bid.投标报价) || '';
+  $('#pbWinAmount').value = pb.winAmount || '';
+  $('#pbReceiptPath').value = pb.receiptFile || '';
+  $('#pbReceiptActions').innerHTML = pb.receiptFile ? fileActionsHtml(pb.receiptFile) : '';
+  wireFileActions($('#pbReceiptActions'));
+  $('#pbDepStatus').value = pb.depositRefundStatus || '未退还';
+  $('#pbDepDue').value = pb.depositRefundDue || '';
+  $('#pbProtestStatus').value = pb.protestStatus || '无异议';
+  $('#pbProtestDue').value = pb.protestDue || '';
+  $('#pbNote').value = pb.note || '';
+  const upFinal = async () => {
+    const seq = _projSeq, pid = P && P.id;
+    const v = $('#pbFinalPrice').value.trim();
+    const u = v ? await api.call('rmb:upper', v) : '';
+    if (!isStaleProj(seq, pid) && $('#pbFinalUpper')) $('#pbFinalUpper').value = u;
+  };
+  $('#pbFinalPrice').oninput = upFinal; upFinal();
+  renderPostbidCountdowns();
+  checkS8OccupancyWarnings(false);
+}
+$('#pbCaLockId').onchange = () => { collectPostbidForm(); checkS8OccupancyWarnings(true); };
+['#pbDepStatus', '#pbDepDue', '#pbProtestStatus', '#pbProtestDue'].forEach(sel => $(sel).onchange = () => { collectPostbidForm(); renderPostbidCountdowns(); autoSave(); });
+$('#btnCalcDepDue').onclick = () => {
+  const baseDate = $('#pbAwardDate').value || String((P && P.fields && P.fields['开标时间']) || '').slice(0, 10) || todayStr();
+  const due = addWorkdays(baseDate, 5);
+  if (due) { $('#pbDepDue').value = due; collectPostbidForm(); renderPostbidCountdowns(); autoSave(); }
+};
+$('#btnCalcProtestDue').onclick = () => {
+  const baseDate = $('#pbAwardDate').value || String((P && P.fields && P.fields['开标时间']) || '').slice(0, 10) || todayStr();
+  const due = addWorkdays(baseDate, 7);
+  if (due) { $('#pbProtestDue').value = due; collectPostbidForm(); renderPostbidCountdowns(); autoSave(); }
+};
+$('#btnPbReceipt').onclick = async () => {
+  const f = await api.call('dialog:files', { filters: [{ name: '投标回执', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'docx'] }] });
+  if (!f || !f.length) return;
+  $('#pbReceiptPath').value = f[0];
+  $('#pbReceiptActions').innerHTML = fileActionsHtml(f[0]);
+  wireFileActions($('#pbReceiptActions'));
+  collectPostbidForm(); autoSave();
+};
+$('#btnCheckOccWarn').onclick = () => run('#btnCheckOccWarn', () => checkS8OccupancyWarnings(true));
+$('#btnSavePostbid').onclick = () => run('#btnSavePostbid', async () => {
+  await ensureProjectSaved();
+  renderPostbidCountdowns();
+  $('#s8SaveOut').innerHTML = `<div class="ok">${uiIcon('check')}标后跟踪信息已保存</div>`;
+  await checkS8OccupancyWarnings(false);
+});
+$('#btnPromoteAch').onclick = () => run('#btnPromoteAch', async () => {
+  await ensureProjectSaved();
+  const seq = _projSeq, pid = P.id;
+  const r = await api.call('postbid:promoteToAch', { projectId: P.id });
+  if (isStaleProj(seq, pid)) return;
+  if (r.project) {
+    P.status = r.project.status;
+    P.postbid = r.project.postbid || P.postbid;
+    if (r.project.updatedAt) P.updatedAt = r.project.updatedAt;
+    const idx = S.projects.findIndex(x => x.id === P.id);
+    if (idx >= 0) S.projects[idx] = JSON.parse(JSON.stringify(P));
+    $('#projStatus').value = P.status || '已中标(在建)';
+  }
+  const a = r.achievement || {};
+  $('#s8PromoteOut').innerHTML = `<div class="ok">${uiIcon('check')}已将「${escH(a.name || P.name)}」写入业绩库（金额 ${escH(a.amount || '—')} 万元），并锁定本项目状态为「${escH(P.status)}」以持续锁定拟派项目经理！ <button type="button" class="sm" id="btnGoAchFromS8">查看业绩库</button></div>`;
+  $('#btnGoAchFromS8').onclick = () => go('ach');
+});
+
+// ---------------- 启动与待办提醒 ----------------
+function showRemindersDlg(rem) {
+  const deadlines = rem.deadlines || [];
+  const postbid = rem.postbid || [];
+  const exp = rem.expiry || {};
+  const c = exp.counts || {};
+  const dueMonthly = (exp.monthly || []).filter(m => m.status === 'due');
+  const hasExpiry = (c.expired || 0) + (c.d30 || 0) + ((exp.beforeBid || []).length) + dueMonthly.length > 0;
+  if (!deadlines.length && !postbid.length && !hasExpiry) return;
+  const parts = [];
+  if (deadlines.length) {
+    parts.push(`<div class="remind-sec"><h4>近期截止项目（${rem.remindDays || 3}天内）</h4>${deadlines.map(d =>
+      `<div class="remind-row"><div class="meta"><b>${escH(d.name)}</b><br><small class="tip">${escH(d.label)}：${escH(d.time)}（<span class="red">还剩 ${d.hoursLeft < 24 ? Math.max(0, Math.round(d.hoursLeft)) + ' 小时' : Math.ceil(d.hoursLeft / 24) + ' 天'}</span>）</small></div><button type="button" class="sm primary" data-rem-proj="${escH(d.projectId)}" data-rem-step="s2">打开项目</button></div>`
+    ).join('')}</div>`);
+  }
+  if (postbid.length) {
+    parts.push(`<div class="remind-sec"><h4>标后待办提醒（退保 / 质疑期）</h4>${postbid.map(b =>
+      `<div class="remind-row"><div class="meta"><b>${escH(b.name)}</b><br><small class="tip">${escH(b.label)}：${escH(b.dueDate)}（<span class="${b.daysLeft <= 1 ? 'red' : 'orange'}">${b.daysLeft < 0 ? '已超期 ' + (-b.daysLeft) + ' 天' : b.daysLeft === 0 ? '今日到期' : '还剩 ' + b.daysLeft + ' 天'}</span>）</small></div><button type="button" class="sm primary" data-rem-proj="${escH(b.projectId)}" data-rem-step="s8">查看标后</button></div>`
+    ).join('')}</div>`);
+  }
+  if (hasExpiry) {
+    const msgs = [];
+    if (c.expired) msgs.push(`<b class="red">${c.expired} 份已过期</b>`);
+    if (c.d30) msgs.push(`<b class="red">${c.d30} 份30天内到期</b>`);
+    if (dueMonthly.length) msgs.push(`<b class="orange">${dueMonthly.length} 项月更待更新</b>`);
+    if ((exp.beforeBid || []).length) msgs.push(`<b class="red">${exp.beforeBid.length} 处在开标日前到期</b>`);
+    parts.push(`<div class="remind-sec"><h4>证照与月更提醒</h4><div class="remind-row"><div class="meta">${msgs.join('，')}</div><button type="button" class="sm primary" id="btnRemGoExp">查看到期与月更</button></div></div>`);
+  }
+  const dlg = $('#remindDlg');
+  $('#remindBody').innerHTML = parts.join('');
+  $$('[data-rem-proj]').forEach(b => b.onclick = () => {
+    dlg.close();
+    openProject(b.dataset.remProj);
+    step(b.dataset.remStep || 's1');
+  });
+  if ($('#btnRemGoExp')) $('#btnRemGoExp').onclick = () => { dlg.close(); go('expiry'); };
+  $('#btnRemindClose').onclick = () => dlg.close();
+  $('#btnRemindOk').onclick = () => dlg.close();
+  $('#btnRemindSnooze').onclick = () => {
+    try { localStorage.setItem('bw_remind_snooze_date', todayStr()); } catch {}
+    dlg.close();
+  };
+  if (!dlg.open) dlg.showModal();
+}
+
 (async () => {
   S = await api.call('app:init');
   $('#ver').textContent = 'v' + S.version;
   renderProjects(); renderCompany(); renderSettings(); loadExpiryBanner();
   const d = new Date(); $('#batchDate').value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   setInterval(() => { if ($('#page-home').classList.contains('on')) renderProjects(); }, 60000);
+  try {
+    const snoozed = localStorage.getItem('bw_remind_snooze_date') === todayStr();
+    if (!snoozed) {
+      const rem = await api.call('app:reminders');
+      if (rem) showRemindersDlg(rem);
+    }
+  } catch (e) { console.warn('app:reminders skipped', e); }
 })();
 
 // 自动化测试入口（不影响正常使用）
-window.__bw = { smartIntake, loadCommit, loadDengji, get dengji() { return dengji; }, addReuse, get reuseRows() { return reuseRows; }, get P() { return P; }, addFiles, doExtract, step, go, fillValues, renderJxStep };
+window.__bw = { smartIntake, loadCommit, loadDengji, get dengji() { return dengji; }, addReuse, get reuseRows() { return reuseRows; }, get P() { return P; }, addFiles, doExtract, step, go, fillValues, renderJxStep, previewFile, showRemindersDlg };

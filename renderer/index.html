@@ -29,6 +29,10 @@
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h12l3 3v13H4V5a1 1 0 0 1 1-1Zm3 0v5h8V4M8 20v-6h8v6"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12m-5-5 5 5 5-5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.5 3 8.3 7 9.5 4-1.2 7-5 7-9.5V6l-7-3Z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 10a6 6 0 1 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10Z"/><path d="M10 19a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/></symbol>
 </svg>
 <aside class="side">
   <div class="brand">
@@ -68,7 +72,10 @@
       <h1>项目工作台</h1>
       <p>跟踪开标、保证金截止和递交状态。</p>
     </div>
-    <button type="button" class="primary header-action" id="btnNew"><svg class="icon" aria-hidden="true"><use href="#i-add"/></svg>新建投标项目</button>
+    <div class="header-actions">
+      <button type="button" class="header-action" id="btnImportBidPkg"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>导入交接包 (.bidpkg)</button>
+      <button type="button" class="primary header-action" id="btnNew"><svg class="icon" aria-hidden="true"><use href="#i-add"/></svg>新建投标项目</button>
+    </div>
   </header>
   <div class="drop quick-import" id="dropNew">
     <svg class="icon import-icon" aria-hidden="true"><use href="#i-upload"/></svg>
@@ -80,7 +87,7 @@
       <h2 id="project-list-title">投标项目</h2>
       <div class="filters">
         <label class="search-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" aria-label="搜索项目" placeholder="项目名称、编号或招标人"></label>
-        <select id="statusFilter" aria-label="筛选项目状态"><option value="">全部状态</option><option>准备中</option><option>已递交</option><option>已完成</option><option>已放弃</option></select>
+        <select id="statusFilter" aria-label="筛选项目状态"><option value="">全部状态</option><option>准备中</option><option>已递交</option><option>已中标(在建)</option><option>已完成</option><option>已放弃</option></select>
       </div>
     </div>
     <div class="actions" id="projBatch" style="display:none"><button class="danger" id="btnProjDelSel">删除勾选的项目</button><span class="tip" id="projSelInfo"></span></div>
@@ -103,7 +110,8 @@
     </div>
     <div class="project-tools">
       <select id="projSwitch" aria-label="切换项目"></select>
-      <select id="projStatus" aria-label="项目状态"><option>准备中</option><option>已递交</option><option>已完成</option><option>已放弃</option></select>
+      <select id="projStatus" aria-label="项目状态"><option>准备中</option><option>已递交</option><option>已中标(在建)</option><option>已完成</option><option>已放弃</option></select>
+      <button type="button" id="btnExportBidPkg" class="header-action"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-download"/></svg>导出交接包</button>
       <button type="button" id="btnSaveProj" class="header-action"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-save"/></svg>保存项目</button>
     </div>
   </header>
@@ -115,6 +123,7 @@
     <button type="button" class="step-link" data-step="s5" aria-controls="s5">资料整合排版</button>
     <button type="button" class="step-link" data-step="s6" aria-controls="s6" id="tabS6" style="display:none">新点投标文件</button>
     <button type="button" class="step-link" data-step="s7" aria-controls="s7" id="tabS7">投标前自检</button>
+    <button type="button" class="step-link" data-step="s8" aria-controls="s8" id="tabS8">开标与标后</button>
   </div>
 
   <div class="step on" id="s1">
@@ -144,10 +153,15 @@
     <div id="reqResult"></div>
   </div>
 
-  <div class="step" id="s2">
+  <div class="step" id="s2" data-proj-id="">
     <p class="tip">解析出的信息可以直接改。<b>黄色</b>=澄清文件改过的；这些信息 + 公司信息 会用于模板填写。</p>
     <div class="card"><h3>项目信息</h3><div class="form" id="fieldForm"></div></div>
-    <div class="card"><h3>本项目报价与日期 <button class="sm" id="btnReadPrice">从报价文件读取投标总价</button></h3><div class="form" id="bidForm"></div></div>
+    <div class="card"><h3>本项目报价与日期 <button class="sm" id="btnReadPrice">从报价文件读取投标总价</button></h3><div id="quoteMismatchWarn"></div><div class="form" id="bidForm"></div></div>
+    <div class="card" id="depositCard">
+      <h3>保证金 / 电子保函核验 <small>（基本户转出、绑定标段、保函有效期核对）</small></h3>
+      <div class="form" id="depositForm"></div>
+      <div id="depositLiveStatus"></div>
+    </div>
     <div class="card"><h3>本项目自定义字段 <small>（模板里写 {{字段名}} 即可引用）</small></h3><div id="customForm"></div><button id="btnAddCustom"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-add"/></svg>添加字段</button></div>
   </div>
 
@@ -224,18 +238,43 @@
       <div class="actions"><button class="primary" id="btnFill">一键填写</button></div>
       <div id="fillResult"></div>
     </div>
-  </div>
-
-  <div class="step" id="s6">
-    <div class="card">
-      <h3>按招标文件的投标文件目录逐项生成 <small id="jxInfo"></small></h3>
-      <p class="tip">模板节点：自动填好公司和项目信息（模板库里有同名模板就优先用你的）；扫描件节点：从资料库自动挑选，生成 PDF；报价汇总表、已标价清单等在新点投标工具/计价软件里生成。文件名带目录编号，方便在新点投标工具里逐个导入。</p>
-      <div class="row"><label class="chk"><input type="checkbox" id="jxUseLib" checked> 模板库有同名模板时优先使用</label><label class="chk"><input type="checkbox" id="jxPdf"> 模板类同时导出 PDF（需本机安装 Word 或 WPS）</label></div>
-      <table class="grid" id="jxTable"><thead><tr><th style="width:80px">编号</th><th>名称</th><th style="width:110px">类型</th><th>内容来源</th></tr></thead><tbody></tbody></table>
-      <div class="row"><label>输出到</label><span id="jxDest" class="mono"></span></div>
-      <div class="actions"><button class="primary" id="btnJxBuild">一键生成全部</button><button id="btnJxOpen">打开输出文件夹</button></div>
-      <div id="jxResult"></div>
-    </div>
+    <details class="card" id="govTechCard" open>
+      <summary class="card-summary"><span>政采与技术标辅助 <small>（中小企业声明函划型、点对点偏离表、技术标评分索引矩阵）</small></span></summary>
+      <div class="gov-sub">
+        <h4>1. 《中小企业声明函》划型评估与导出 <small>（工信部联企业〔2011〕300号）</small></h4>
+        <div class="form" id="smeForm">
+          <div class="f"><label>所属行业</label><select id="smeIndustry"></select></div>
+          <div class="f"><label>标的类别</label><select id="smeKind"><option value="工程">工程</option><option value="服务">服务</option><option value="货物">货物</option></select></div>
+          <div class="f"><label>从业人员(人)</label><input id="smeEmployees" type="number" min="0" placeholder="如 85"></div>
+          <div class="f"><label>营业收入(万元)</label><input id="smeRevenue" type="number" min="0" step="0.01" placeholder="如 3200"></div>
+          <div class="f"><label>资产总额(万元)</label><input id="smeAssets" type="number" min="0" step="0.01" placeholder="如 2800"></div>
+          <div class="f"><label>关联情况</label><label class="chk"><input type="checkbox" id="smeControlled"> 属于大企业分支机构 / 控股 / 负责人相同</label></div>
+        </div>
+        <div class="actions">
+          <button type="button" id="btnSmeEval">判定企业划型</button>
+          <button type="button" class="primary" id="btnSmeDocx">生成《中小企业声明函》.docx</button>
+        </div>
+        <div id="smeOut"></div>
+      </div>
+      <div class="gov-sub">
+        <h4>2. 招标条款点对点响应偏离表</h4>
+        <p class="tip">提取招标文件实质性（★/▲）条款、资格/技术/商务要求，一键生成五列表格供商务标/技术标附表使用。</p>
+        <div class="actions">
+          <button type="button" id="btnDevTable">导出《点对点响应偏离表》.docx</button>
+        </div>
+        <div id="devOut"></div>
+      </div>
+      <div class="gov-sub">
+        <h4>3. 技术标大纲与评分索引矩阵</h4>
+        <p class="tip">按本项目评分办法与评审标准自动拆解章节、匹配「模板库 → 技术方案片段库」素材并标出待补充评分点。</p>
+        <div class="actions">
+          <button type="button" id="btnTechPreview">生成评分索引预览</button>
+          <button type="button" class="primary" id="btnTechDocx">导出《技术标大纲与评分矩阵》.docx</button>
+          <button type="button" id="btnGoSnippets">管理技术方案片段库</button>
+        </div>
+        <div id="techMatrixOut"></div>
+      </div>
+    </details>
   </div>
 
   <div class="step" id="s5">
@@ -243,29 +282,112 @@
       <h3>本项目人员与月更文件（按招标文件要求）</h3>
       <p class="tip">从招标文件读出每个岗位要交什么、公司要交哪些月更文件；招标文件没写的不会带入。读得不准的可以手动改（勾选/取消、改月数、换人）。</p>
       <div id="persReq"></div>
+      <div id="persSocialBox"></div>
       <div class="actions"><button id="btnPersRead">重新读取招标文件要求</button><button id="btnPersAddRole"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-add"/></svg>加一个岗位</button><button class="primary" id="btnPersApply">按这个清单勾选下面的资料</button></div>
       <div id="persReport"></div>
     </div>
     <div class="card">
       <h3>按招标要求自动挑选资料</h3>
       <p class="tip">根据「资格要求 / 评分办法 / 业绩人员要求」自动勾选资料库里对应的资料；可以手动增减、拖动调整顺序、改标题。<span class="red">红色</span>=已过期，<span class="orange">橙色</span>=60天内过期。</p>
-      <div class="row"><label>文档标题</label><input id="composeTitle" value="资格证明文件"><label class="chk"><input type="checkbox" id="composeToc" checked> 生成目录</label></div>
+      <div class="row">
+        <label>文档标题</label><input id="composeTitle" value="资格证明文件">
+        <label class="chk"><input type="checkbox" id="composeToc" checked> 生成目录</label>
+        <label>PDF 体积上限</label>
+        <select id="composePdfMaxMb" aria-label="PDF体积上限">
+          <option value="0">不限</option>
+          <option value="50">50MB</option>
+          <option value="100">100MB</option>
+          <option value="200">200MB</option>
+        </select>
+        <label class="chk"><input type="checkbox" id="composeAlsoPdf"> 同时导出压线 PDF</label>
+      </div>
       <div class="actions"><button id="btnMatch">重新自动挑选</button><button id="btnSelAll">全选</button><button id="btnSelNone">全不选</button></div>
       <ol id="composeList" class="compose"></ol>
-      <div class="actions"><button class="primary" id="btnCompose">生成排版好的 Word</button></div>
+      <div class="actions"><button class="primary" id="btnCompose">生成排版好的 Word</button><button id="btnComposePdf">直接生成压线 PDF</button></div>
       <div id="composeResult"></div>
     </div>
   </div>
-<div class="step" id="s7">
+
+  <div class="step" id="s6">
+    <div class="card">
+      <h3>按招标文件的投标文件目录逐项生成 <small id="jxInfo"></small></h3>
+      <p class="tip">模板节点：自动填好公司和项目信息（模板库里有同名模板就优先用你的）；扫描件节点：从资料库、人员库与月更文件自动挑选（支持图片、PDF 及 .docx 转扫描 PDF）；报价汇总表、已标价清单等在新点投标工具/计价软件里生成。</p>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="jxUseLib" checked> 模板库有同名模板时优先使用</label>
+        <label class="chk"><input type="checkbox" id="jxPdf"> 模板类同时导出 PDF（需本机安装 Word 或 WPS）</label>
+        <label>扫描件 PDF 体积上限</label>
+        <select id="jxPdfMaxMb" aria-label="新点扫描件PDF体积上限">
+          <option value="0">不限</option>
+          <option value="50">50MB</option>
+          <option value="100">100MB</option>
+          <option value="200">200MB</option>
+        </select>
+        <button type="button" class="sm" id="btnJxSync">按人员/月更要求同步</button>
+      </div>
+      <div id="jxListPdfs"></div>
+      <table class="grid" id="jxTable"><thead><tr><th style="width:80px">编号</th><th>名称</th><th style="width:110px">类型</th><th>内容来源</th></tr></thead><tbody></tbody></table>
+      <div class="row"><label>输出到</label><span id="jxDest" class="mono"></span></div>
+      <div class="actions"><button class="primary" id="btnJxBuild">一键生成全部</button><button id="btnJxOpen">打开输出文件夹</button></div>
+      <div id="jxResult"></div>
+    </div>
+  </div>
+
+  <div class="step" id="s7">
     <div class="card">
       <h3>投标前自检 <button class="primary sm" id="btnPrecheck">开始自检</button></h3>
-      <p class="tip">一键核对本项目：开标日期、各岗位证件是否齐全且开标日前未过期、招标文件要求的月更文件是否够新、资料库证照有效期、资格证明有没有勾选。<b style="color:#c0392b">红</b>=会出问题，<b style="color:#d68910">橙</b>=建议处理，<b style="color:#1e8449">绿</b>=没问题。先在「⑤ 资料整合」读取并指派好岗位人员，自检才完整。</p>
+      <p class="tip">一键核对本项目：开标日期、各岗位证件是否齐全且开标日前未过期、社保连续性、招标文件要求的月更文件是否够新、保证金与电子保函、资料库证照有效期、资格证明有没有勾选。<b style="color:#c0392b">红</b>=会出问题，<b style="color:#d68910">橙</b>=建议处理，<b style="color:#1e8449">绿</b>=没问题。先在「资料整合排版」读取并指派好岗位人员，自检才完整。</p>
+      <div id="s7DepositOut"></div>
       <div id="precheckOut"></div>
     </div>
     <div class="card">
       <h3>废标风险检查 <button class="sm" id="btnDisq">读取否决条款并检查</button></h3>
-      <p class="tip">把招标文件里的“否决/无效/废标/★实质性”条款按类别列出来，<b>逐条核对后打勾</b>；能自动核的先核（报价是否超最高限价）。软件读的是解析出来的条款句子，不能代替你通读招标文件——没出现在这里的要求，请对照原文。</p>
+      <p class="tip">把招标文件里的“否决/无效/废标/★实质性”条款按类别列出来，<b>逐条核对后打勾</b>；能自动核的先核（报价是否超最高限价、保证金与保函核验）。软件读的是解析出来的条款句子，不能代替你通读招标文件——没出现在这里的要求，请对照原文。</p>
       <div id="disqOut"></div>
+    </div>
+    <div class="card" id="complianceCard">
+      <h3>暗标去痕 &amp; 跨文档一致性体检</h3>
+      <p class="tip">在正式封标或上传前，核对项目文件夹内所有文档的关键字段（项目名称/编号/报价/大写/工期/项目经理）是否一致、排查旧项目或禁用关键词残留，并对暗标文档清除作者元数据/批注/页眉页脚。</p>
+      <div class="gov-sub">
+        <h4>1. 跨文档一致性体检 <button type="button" class="sm primary" id="btnConsistency">开始跨文档体检</button></h4>
+        <div id="consistencyOut"></div>
+      </div>
+      <div class="gov-sub">
+        <h4>2. 暗标脱敏去痕（.docx）</h4>
+        <div class="row">
+          <label>暗标文件</label>
+          <input id="dbSrcPath" class="wide" readonly placeholder="请选择需要清洗的暗标 .docx 文件">
+          <button type="button" class="sm" id="btnDbPick">选择 .docx</button>
+        </div>
+        <div class="row">
+          <label>脱敏选项</label>
+          <label class="chk"><input type="checkbox" id="dbStripHeaders" checked> 清除页眉页脚</label>
+          <label class="chk"><input type="checkbox" id="dbStripComments" checked> 清除批注与作者痕迹</label>
+          <label class="chk"><input type="checkbox" id="dbOverwrite"> 原地清洗（自动备份到 _更新前备份）</label>
+        </div>
+        <div class="row">
+          <label>禁用关键词</label>
+          <input id="dbKeywords" class="wide" placeholder="逗号/换行分隔，如：公司名称、法人姓名、旧项目名">
+          <button type="button" class="sm" id="btnDbFillKws">填入本公司敏感词</button>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary sm" id="btnCleanDarkBid">执行暗标去痕</button>
+        </div>
+        <div id="darkBidOut"></div>
+      </div>
+      <div class="gov-sub">
+        <h4>3. 残留关键词扫描</h4>
+        <div class="row">
+          <label>扫描关键词</label>
+          <input id="resKeywords" class="wide" placeholder="逗号/换行分隔，如：上个项目名、旧招标人">
+          <button type="button" class="sm" id="btnResFillKws">填入旧替换词</button>
+        </div>
+        <div class="actions">
+          <button type="button" class="sm" id="btnResPickFiles">选择文件扫描</button>
+          <button type="button" class="sm primary" id="btnResScanProj">扫描本项目文档</button>
+          <span class="tip" id="resFileHint"></span>
+        </div>
+        <div id="residueOut"></div>
+      </div>
     </div>
     <div class="card">
       <h3>业绩匹配 <button class="sm" id="btnAchMatch">按招标要求筛选业绩</button></h3>
@@ -274,15 +396,67 @@
     </div>
     <div class="card">
       <h3>报价复核 <button class="sm" id="btnPcRead">从报价文件读取</button> <button class="sm primary" id="btnPcRun">复核报价</button></h3>
-      <p class="tip">核对：大小写是否一致、各分项合计是否等于总价、是否超最高限价/明显偏低。总价默认取「② 项目信息」里的投标报价；大写可从报价文件读取或手填；分项金额把报价清单里各分部/各项合价粘进来（每行一个）。</p>
+      <p class="tip">核对：大小写是否一致、各分项合计是否等于总价、是否超最高限价/明显偏低。总价默认取「项目信息」里的投标报价；大写可从报价文件读取或手填；分项金额把报价清单里各分部/各项合价粘进来（每行一个）。</p>
       <div class="row"><label>总价(小写)</label><input id="pcTotal" placeholder="如 5,198,765.43"><label>大写</label><input id="pcUpper" class="wide" placeholder="如 伍佰壹拾玖万…元…角…分"></div>
       <div class="row" style="align-items:flex-start"><label>分项金额</label><textarea id="pcItems" rows="4" class="wide" placeholder="每行一个金额，或用逗号隔开"></textarea></div>
       <div id="pcOut"></div>
     </div>
     <div class="card">
-      <h3>导出投标包 <button class="sm primary" id="btnPack">整理成一个文件夹</button></h3>
-      <p class="tip">把「⑤ 资料整合」里<b>勾选的</b>文件，按清单顺序加编号（01-营业执照、02-资质证书…）复制到你选的位置，生成「项目名-投标包」文件夹和「目录清单.txt」。只复制，不动原文件；多页资料放进同名子文件夹。找不到的文件会在清单里标「缺失」。</p>
+      <h3>导出投标包 <button class="sm primary" id="btnPack">导出投标包</button></h3>
+      <div class="row">
+        <label>打包范围</label>
+        <select id="packMode">
+          <option value="full">完整投标包（默认：资格证明清单 + 商务/技术/报价/新点定稿目录）</option>
+          <option value="qual">仅资格证明清单（仅资料整合排版勾选文件）</option>
+        </select>
+      </div>
+      <p class="tip">完整投标包会汇集「资料整合排版」勾选文件及项目各定稿子目录并生成「目录清单.txt」，同时提示缺失类别与早于澄清文件的过期风险。只复制，不动原文件。</p>
       <div id="packOut"></div>
+    </div>
+  </div>
+
+  <div class="step" id="s8">
+    <div class="card">
+      <h3>开标记录与同机/同标段风控 <button type="button" class="sm" id="btnCheckOccWarn">立即核验风险</button></h3>
+      <p class="tip">记录本项目的 CA 锁号、投标回执、最终报价与开标结果，并自动比对在投/在建项目的同标段重复投标与同日同 CA 锁冲突风险。</p>
+      <div class="form" id="postbidForm">
+        <div class="f"><label>CA 锁号</label><input id="pbCaLockId" placeholder="如：JXCA-2026-001"></div>
+        <div class="f"><label>开标/中标结果</label><select id="pbResult"><option value="待开标">待开标</option><option value="已开标待定">已开标待定</option><option value="已中标">已中标</option><option value="未中标">未中标</option><option value="流标/废标">流标/废标</option></select></div>
+        <div class="f"><label>开标/公示日期</label><input id="pbAwardDate" type="date"></div>
+        <div class="f"><label>二轮/最终报价(元)</label><input id="pbFinalPrice" placeholder="如 5198765.43"></div>
+        <div class="f"><label>最终报价大写</label><input id="pbFinalUpper" readonly placeholder="填报价后自动生成"></div>
+        <div class="f"><label>中标金额(万元)</label><input id="pbWinAmount" type="number" step="0.01" min="0" placeholder="中标后填写"></div>
+      </div>
+      <div class="row">
+        <label>投标回执</label>
+        <input id="pbReceiptPath" class="wide" readonly placeholder="未上传回执文件">
+        <button type="button" class="sm" id="btnPbReceipt">选择回执文件</button>
+        <span id="pbReceiptActions"></span>
+      </div>
+      <div id="s8OccOut"></div>
+    </div>
+    <div class="card">
+      <h3>保证金退还（5工作日）与政采质疑期（7工作日）</h3>
+      <div class="form">
+        <div class="f"><label>保证金退还状态</label><select id="pbDepStatus"><option value="未退还">未退还</option><option value="已提交退还">已提交退还</option><option value="已退还">已退还</option><option value="免缴/无需退还">免缴/无需退还</option></select></div>
+        <div class="f"><label>应退还截止日</label><input id="pbDepDue" type="date"><button type="button" class="sm" id="btnCalcDepDue">+5工作日</button></div>
+        <div class="f"><label>政采质疑状态</label><select id="pbProtestStatus"><option value="无异议">无异议</option><option value="公示核查中">公示核查中</option><option value="拟提出质疑">拟提出质疑</option><option value="已过质疑期">已过质疑期</option><option value="不适用">不适用</option></select></div>
+        <div class="f"><label>质疑截止日</label><input id="pbProtestDue" type="date"><button type="button" class="sm" id="btnCalcProtestDue">+7工作日</button></div>
+      </div>
+      <div id="s8Countdown" class="row" style="margin-top:8px"></div>
+      <div class="row" style="align-items:flex-start"><label>标后备注</label><textarea id="pbNote" rows="3" class="wide" placeholder="记录中标通知书领取、合同签订或退保进度…"></textarea></div>
+      <div class="actions">
+        <button type="button" class="primary" id="btnSavePostbid">保存标后跟踪信息</button>
+      </div>
+      <div id="s8SaveOut"></div>
+    </div>
+    <div class="card">
+      <h3>中标转业绩并锁定在建项目经理</h3>
+      <p class="tip">中标后一键把本项目同步至「业绩库」，并将项目状态设为<b>「已中标(在建)」</b>，自动锁定本项目拟派项目经理/技术负责人，直到本项目状态改为「已完成」或「已放弃」。</p>
+      <div class="actions">
+        <button type="button" class="primary" id="btnPromoteAch"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-award"/></svg>中标一键转业绩并锁项目经理</button>
+      </div>
+      <div id="s8PromoteOut"></div>
     </div>
   </div>
 
@@ -295,6 +469,7 @@
   <p class="tip" id="bxInfo"></p>
   <div class="filters"><label class="chk"><input type="checkbox" id="bxOnlyRed" checked> 只看标红的</label><input id="bxSearch" placeholder="搜索项目名称/地区/资质"><select id="bxSheet"><option value="">全部表</option></select><select id="bxSec"><option value="">全部</option><option>今日新增项目</option><option>今日变动项目</option><option>所有项目汇总</option></select></div>
   <div class="actions"><button class="primary" id="btnBxCreate">为勾选的项目建文件夹和项目</button><span class="tip" id="bxSelInfo"></span></div>
+  <div id="bxTruncWarn"></div>
   <table class="grid" id="bxTable"><thead><tr><th style="width:30px"><input type="checkbox" id="bxAll"></th><th>开标</th><th>地区</th><th>项目名称</th><th>金额(万)</th><th>资质</th><th>保证金</th><th>答辩</th><th>社保</th><th>文件夹名</th><th>下载</th></tr></thead><tbody></tbody></table>
   <div id="bxResult"></div>
 </section>
@@ -310,7 +485,7 @@
 <!-- 业绩库 -->
 <section class="page" id="page-ach">
   <div class="head"><h1>业绩库</h1><div><button class="primary" id="btnAchAdd"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-add"/></svg>新增业绩</button></div></div>
-  <p class="tip">把过往中标/完工项目记在这里（项目名称、业主、合同金额、合同/竣工日期，并挂上合同和验收证明文件）。投标时，在「当前项目 → ⑥ 投标前自检」里按招标文件对业绩的要求（近几年、单项金额、几项）自动筛出能用的。</p>
+  <p class="tip">把过往中标/完工项目记在这里（项目名称、业主、合同金额、合同/竣工日期，并挂上合同和验收证明文件）。投标时，在「当前项目 → 投标前自检」里按招标文件对业绩的要求（近几年、单项金额、几项）自动筛出能用的。</p>
   <div id="achList"></div>
 </section>
 
@@ -335,18 +510,37 @@
 
 <!-- 模板库 -->
 <section class="page" id="page-templates">
-  <div class="head"><h1>模板库</h1><div><button class="danger" id="btnTplDelSel">删除勾选的</button><button id="btnTplImport"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-upload"/></svg>导入模板</button><button id="btnTplOpen">打开模板库文件夹</button><button id="btnTplReload2">刷新</button></div></div>
-  <div class="card tip-card">
-    <b>模板怎么写才能自动填？</b>（三种方式可混用）
-    <ol>
-      <li>在要填的位置写 <code>{{项目名称}}</code> <code>{{项目编号}}</code> <code>{{投标人名称}}</code> <code>{{投标报价大写}}</code> 等（字段名见下表）。</li>
-      <li>常见写法自动识别：<code>致：（招标人名称）</code>、<code>项目名称：________</code>、<code>投标人：　　　（盖单位章）</code>、<code>____年____月____日</code>。</li>
-      <li>表格：左格写「投标人名称」「统一社会信用代码」等，右格空着，会自动填进右格。</li>
-    </ol>
-    <div id="fieldNames" class="tags"></div>
+  <div class="head"><h1>模板库</h1><div id="tplFileToolbar"><button class="danger" id="btnTplDelSel">删除勾选的</button><button id="btnTplImport"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-upload"/></svg>导入模板</button><button id="btnTplOpen">打开模板库文件夹</button><button id="btnTplReload2">刷新</button></div></div>
+  <div class="subtabs" role="tablist" aria-label="模板库分类">
+    <button type="button" class="subtab on" data-tpltab="files" role="tab" aria-selected="true">文件模板与套装</button>
+    <button type="button" class="subtab" data-tpltab="snippets" role="tab" aria-selected="false">技术方案片段库</button>
   </div>
-  <div class="drop" id="dropTpl">把 Word(.docx)/Excel(.xlsx) 模板拖到这里导入</div>
-  <table class="grid" id="tplTable"><thead><tr><th style="width:30px"><input type="checkbox" id="tplAll" title="全选"></th><th>模板</th><th>类型</th><th></th></tr></thead><tbody></tbody></table>
+  <div id="tplTabFiles">
+    <div class="card tip-card">
+      <b>模板怎么写才能自动填？</b>（三种方式可混用）
+      <ol>
+        <li>在要填的位置写 <code>{{项目名称}}</code> <code>{{项目编号}}</code> <code>{{投标人名称}}</code> <code>{{投标报价大写}}</code> 等（字段名见下表）。</li>
+        <li>常见写法自动识别：<code>致：（招标人名称）</code>、<code>项目名称：________</code>、<code>投标人：　　　（盖单位章）</code>、<code>____年____月____日</code>。</li>
+        <li>表格：左格写「投标人名称」「统一社会信用代码」等，右格空着，会自动填进右格。</li>
+      </ol>
+      <div id="fieldNames" class="tags"></div>
+    </div>
+    <div class="drop" id="dropTpl">把 Word(.docx)/Excel(.xlsx) 模板拖到这里导入</div>
+    <table class="grid" id="tplTable"><thead><tr><th style="width:30px"><input type="checkbox" id="tplAll" title="全选"></th><th>模板</th><th>类型</th><th></th></tr></thead><tbody></tbody></table>
+  </div>
+  <div id="tplTabSnippets" hidden>
+    <div class="card">
+      <div class="head">
+        <h3>技术方案片段库 <small>（用于自动匹配技术标评分标准并生成技术大纲响应矩阵）</small></h3>
+        <button type="button" class="primary" id="btnSnipAdd"><svg class="icon icon-inline" aria-hidden="true"><use href="#i-add"/></svg>新增技术方案片段</button>
+      </div>
+      <div class="filters" style="margin-bottom:12px">
+        <label class="search-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="snipSearch" placeholder="搜索标题、标签或正文内容"></label>
+        <select id="snipCatFilter"><option value="">全部类别</option></select>
+      </div>
+      <div id="snipList"></div>
+    </div>
+  </div>
 </section>
 
 <!-- 公司信息 -->
@@ -404,6 +598,28 @@
   </div>
 </section>
 </main>
+<dialog id="previewDlg" class="askdlg preview-dlg">
+  <div class="preview-head">
+    <h3 id="previewTitle">文件预览</h3>
+    <div class="actions" style="margin:0">
+      <button type="button" class="sm" id="btnPrevOpen">用默认程序打开</button>
+      <button type="button" class="sm" id="btnPrevShow">定位目录</button>
+      <button type="button" class="sm" id="btnPrevClose">关闭</button>
+    </div>
+  </div>
+  <div id="previewBody" class="preview-body"></div>
+</dialog>
+<dialog id="remindDlg" class="askdlg remind-dlg">
+  <div class="preview-head">
+    <h3><svg class="icon icon-inline" aria-hidden="true"><use href="#i-bell"/></svg>待办提醒</h3>
+    <button type="button" class="sm" id="btnRemindClose">关闭</button>
+  </div>
+  <div id="remindBody" class="remind-body"></div>
+  <div class="actions" style="justify-content:flex-end;margin-top:14px">
+    <button type="button" id="btnRemindSnooze">今日不再提示</button>
+    <button type="button" class="primary" id="btnRemindOk">知道了</button>
+  </div>
+</dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>
 </body>
